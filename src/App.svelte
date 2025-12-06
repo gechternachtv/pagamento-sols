@@ -586,8 +586,8 @@
 
 <main class="page">
   <header class="header">
-    <h1>💰 Mock de Pagamentos</h1>
-    <p class="subtitle">Financiamento Solstício - Teste de Integração</p>
+    <img class="headerbanner" src="https://solsticiodosom.com/logo.png" />
+    <h1>Financiamento Coletivo</h1>
   </header>
 
   <section class="tabs">
@@ -2028,7 +2028,8 @@
   :global(body) {
     margin: 0;
     padding: 0;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: #afff00;
+    background: linear-gradient(180deg, #afff00 67%, #fff);
     min-height: 100vh;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
       "Helvetica Neue", Arial, sans-serif;
@@ -2050,7 +2051,10 @@
     margin: 0 0 0.5rem 0;
     font-size: 2.5rem;
     font-weight: 700;
-    text-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+
+    color: black;
+    font-size: 2rem;
+    margin-top: 15px;
   }
 
   .subtitle {
@@ -2088,6 +2092,15 @@
     font-weight: 600;
   }
 
+  /* Element | http://localhost:5173/ */
+
+  .headerbanner {
+    max-width: 90%;
+  }
+
+  .cartoes-teste summary {
+    color: black;
+  }
   .tabs {
     display: flex;
     gap: 0.75rem;
