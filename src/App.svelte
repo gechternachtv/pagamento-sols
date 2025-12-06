@@ -21,7 +21,7 @@
   // Estado comum
   // Lê cid da URL (?cid=1)
   let cid = "campanha-01"; // Valor padrão
-  let valor = 10.5;
+  let valor = 50.00;
   let doacaoAnonima = true;
   let nomeDoador = "";
   let whatsappDoador = "";
@@ -61,7 +61,7 @@
   let cartaoMes = new Date().getMonth() + 1;
   let cartaoAno = new Date().getFullYear() + 1;
   let cartaoCVV = "";
-  let cartaoEmail = "teste@example.com";
+  let cartaoEmail = "email@example.com";
   let cartaoBandeira = "visa"; // Será detectada automaticamente
   let cartaoBandeiraDetectada: string | null = null; // Bandeira detectada automaticamente
   let cartaoTipo: "CREDITO" | "DEBITO" = "CREDITO";
@@ -603,7 +603,7 @@
   </section>
 
   <section class="common">
-    <h2>Parâmetros Comuns</h2>
+
     <label>
       <span class="label-text"
         >Valor {aba === "cripto"
@@ -619,9 +619,9 @@
         bind:value={valor}
         placeholder={aba === "cripto"
           ? cryptoCurrency === "USDC"
-            ? "10.50"
+            ? "50.00"
             : "100.00"
-          : "10.50"}
+          : "50.00"}
       />
     </label>
 
@@ -676,7 +676,7 @@
     <section class="pix">
       <h2>PIX (e-Rede)</h2>
       <button on:click={() => gerarPagamento("PIX")} disabled={carregandoPix}>
-        {carregandoPix ? "Gerando..." : "Gerar cobrança PIX"}
+        {carregandoPix ? "Gerando..." : "Gerar QR Code"}
       </button>
 
       {#if pixResposta}
@@ -903,7 +903,7 @@
         <input type="email" bind:value={cartaoEmail} />
       </label>
 
-      <div class="cartoes-teste">
+      <div style="display:none !important" class="cartoes-teste">
         <p><strong>Cartões de Teste (Sandbox e-Rede):</strong></p>
         <p style="font-size: 0.85em; color: #666; margin: 0.5rem 0;">
           Clique nos botões abaixo para preencher automaticamente. A bandeira
@@ -1634,7 +1634,7 @@
         <div class="erro">{erroValidacaoCartao}</div>
       {/if}
 
-      <div class="info-box">
+      <div style="display:none" class="info-box">
         <p><strong>ℹ️ Fluxo Automático:</strong></p>
         <ul>
           <li>O backend tokeniza automaticamente (Visa/Mastercard)</li>
@@ -1662,7 +1662,7 @@
         on:click={() => gerarPagamento(cartaoTipo)}
         disabled={carregandoCartao}
       >
-        {carregandoCartao ? "Processando..." : "Criar Cobrança com Cartão"}
+        {carregandoCartao ? "Processando..." : "Doar"}
       </button>
 
       {#if cartaoResposta}
@@ -1783,7 +1783,7 @@
         on:click={() => gerarPagamento("CRIPTO")}
         disabled={carregandoCripto}
       >
-        {carregandoCripto ? "Gerando..." : "Gerar cobrança cripto"}
+        {carregandoCripto ? "Gerando..." : "Doar"}
       </button>
 
       {#if cryptoResposta}
@@ -2003,9 +2003,7 @@
 
       <h3>Verificação Manual</h3>
       <p>
-        Se você já fez um pagamento mas a página foi fechada antes da
-        confirmação, use este botão para verificar o pagamento usando o memo
-        salvo no localStorage.
+        Use este botão se você fez uma doação mas a página foi fechada antes da confirmação.
       </p>
       <button
         on:click={verificarCriptoPorMemo}
@@ -2013,7 +2011,7 @@
       >
         {carregandoConfirmacaoCripto
           ? "Verificando..."
-          : "Verificar Pagamento via Memo"}
+          : "Confirmar Doação via Memo"}
       </button>
 
       {#if cryptoConfirmacao}
