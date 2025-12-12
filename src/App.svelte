@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Pixcopy from "./pixcopy.svelte";
 
   /**
    * Página mock em Svelte para testar os fluxos de pagamento
@@ -11,8 +12,7 @@
    * O cid (ID da campanha) deve vir da URL: ?cid=1
    */
 
-  const API_URL =
-    (import.meta as any).env?.VITE_API_URL || "http://localhost:3000";
+  const API_URL = "https://financiamentosolsticio.vercel.app";
 
   type TipoPagamento = "PIX" | "CREDITO" | "DEBITO" | "CRIPTO";
 
@@ -21,10 +21,11 @@
   // Estado comum
   // Lê cid da URL (?cid=1)
   let cid = "campanha-01"; // Valor padrão
-  let valor = 50.00;
+  let valor = 50.0;
   let doacaoAnonima = true;
   let nomeDoador = "";
   let whatsappDoador = "";
+  let erroBackend = false;
 
   // Lê cid da URL ao montar o componente
   onMount(() => {
@@ -315,6 +316,9 @@
         body.currency = cryptoCurrency;
       }
 
+      try {
+      } catch (error) {}
+
       const res = await fetch(`${API_URL}/api/gerar-pagamento`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -325,7 +329,8 @@
 
       if (!res.ok || !data.success) {
         console.error("Erro ao gerar pagamento:", data);
-        alert(data.error || "Erro ao gerar pagamento");
+        erroBackend = true;
+        // alert(data.error || "Erro ao gerar pagamento");
         return;
       }
 
@@ -373,8 +378,10 @@
         }
       }
     } catch (e) {
+      console.log("pixerro");
       console.error(e);
-      alert("Erro de rede ao chamar backend");
+      erroBackend = true;
+      // alert("Erro de rede ao chamar backend");
     } finally {
       carregandoPix = false;
       carregandoCripto = false;
@@ -590,127 +597,179 @@
     <h1>Financiamento Coletivo</h1>
   </header>
 
-  <section class="tabs">
-    <button class:selected={aba === "pix"} on:click={() => (aba = "pix")}>
-      <span class="tab-icon">💳</span> PIX
-    </button>
-    <button class:selected={aba === "cartao"} on:click={() => (aba = "cartao")}>
-      <span class="tab-icon">💳</span> Cartão
-    </button>
-    <button class:selected={aba === "cripto"} on:click={() => (aba = "cripto")}>
-      <span class="tab-icon">₿</span> Cripto
-    </button>
-  </section>
-
-  <section class="common">
-
-    <label>
-      <span class="label-text"
-        >Valor {aba === "cripto"
-          ? cryptoCurrency === "USDC"
-            ? "(USDC)"
-            : "(XLM)"
-          : "(R$)"}</span
+  {#if erroBackend}
+    <Pixcopy></Pixcopy>
+  {:else}
+    <section class="tabs">
+      <button class:selected={aba === "pix"} on:click={() => (aba = "pix")}>
+        <span class="tab-icon">💳</span> PIX
+      </button>
+      <button
+        class:selected={aba === "cartao"}
+        on:click={() => (aba = "cartao")}
       >
-      <input
-        type="number"
-        step="0.01"
-        min="0.01"
-        bind:value={valor}
-        placeholder={aba === "cripto"
-          ? cryptoCurrency === "USDC"
-            ? "50.00"
-            : "100.00"
-          : "50.00"}
-      />
-    </label>
+        <span class="tab-icon">💳</span> Cartão
+      </button>
+      <button
+        class:selected={aba === "cripto"}
+        on:click={() => (aba = "cripto")}
+      >
+        <span class="tab-icon">₿</span> Cripto
+      </button>
+    </section>
 
-    <div class="doador-section">
-      <h3>Tipo de Doação</h3>
-      <div class="radio-group">
-        <label class="radio-option">
-          <input type="radio" bind:group={doacaoAnonima} value={true} />
-          <span class="radio-label">
-            <strong>Anônima</strong>
-            <small>Doação sem identificação</small>
-          </span>
-        </label>
-        <label class="radio-option">
-          <input type="radio" bind:group={doacaoAnonima} value={false} />
-          <span class="radio-label">
-            <strong>Identificada</strong>
-            <small>Com nome e WhatsApp</small>
-          </span>
-        </label>
-      </div>
+    <section class="common">
+      <label>
+        <span class="label-text"
+          >Valor {aba === "cripto"
+            ? cryptoCurrency === "USDC"
+              ? "(USDC)"
+              : "(XLM)"
+            : "(R$)"}</span
+        >
+        <input
+          type="number"
+          step="0.01"
+          min="0.01"
+          bind:value={valor}
+          placeholder={aba === "cripto"
+            ? cryptoCurrency === "USDC"
+              ? "50.00"
+              : "100.00"
+            : "50.00"}
+        />
+      </label>
 
-      {#if !doacaoAnonima}
-        <div class="doador-fields">
-          <label>
-            <span class="label-text">Nome do Doador *</span>
-            <input
-              type="text"
-              bind:value={nomeDoador}
-              placeholder="Seu nome completo"
-              required
-            />
+      <div class="doador-section">
+        <h3>Tipo de Doação</h3>
+        <div class="radio-group">
+          <label class="radio-option">
+            <input type="radio" bind:group={doacaoAnonima} value={true} />
+            <span class="radio-label">
+              <strong>Anônima</strong>
+              <small>Doação sem identificação</small>
+            </span>
           </label>
-          <label>
-            <span class="label-text">WhatsApp *</span>
-            <input
-              type="text"
-              bind:value={whatsappDoador}
-              placeholder="5511999999999"
-              pattern="[0-9]+"
-              minlength="10"
-              maxlength="15"
-              required
-            />
+          <label class="radio-option">
+            <input type="radio" bind:group={doacaoAnonima} value={false} />
+            <span class="radio-label">
+              <strong>Identificada</strong>
+              <small>Com nome e WhatsApp</small>
+            </span>
           </label>
         </div>
-      {/if}
-    </div>
-  </section>
 
-  {#if aba === "pix"}
-    <section class="pix">
-      <h2>PIX (e-Rede)</h2>
-      <button on:click={() => gerarPagamento("PIX")} disabled={carregandoPix}>
-        {carregandoPix ? "Gerando..." : "Gerar QR Code"}
-      </button>
+        {#if !doacaoAnonima}
+          <div class="doador-fields">
+            <label>
+              <span class="label-text">Nome do Doador *</span>
+              <input
+                type="text"
+                bind:value={nomeDoador}
+                placeholder="Seu nome completo"
+                required
+              />
+            </label>
+            <label>
+              <span class="label-text">WhatsApp *</span>
+              <input
+                type="text"
+                bind:value={whatsappDoador}
+                placeholder="5511999999999"
+                pattern="[0-9]+"
+                minlength="10"
+                maxlength="15"
+                required
+              />
+            </label>
+          </div>
+        {/if}
+      </div>
+    </section>
 
-      {#if pixResposta}
-        <h3>Resposta /api/gerar-pagamento</h3>
-        <details style="margin-bottom: 20px;">
-          <summary style="cursor: pointer; color: #666;"
-            >Ver JSON completo (debug)</summary
-          >
-          <pre
-            style="background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto;">{JSON.stringify(
-              pixResposta,
-              null,
-              2,
-            )}</pre>
-        </details>
+    {#if aba === "pix"}
+      <section class="pix">
+        <h2>PIX (e-Rede)</h2>
+        <button on:click={() => gerarPagamento("PIX")} disabled={carregandoPix}>
+          {carregandoPix ? "Gerando..." : "Gerar QR Code"}
+        </button>
 
-        {#if pixResposta.qrCodeImage}
-          <div
-            class="qr-code-container"
-            style="margin: 20px 0; text-align: center; padding: 20px; background: #e7f3ff; border-radius: 10px; border: 2px solid #007bff;"
-          >
-            <h3 style="margin-top: 0; color: #004085;">📱 QR Code PIX</h3>
-            <p style="margin-bottom: 15px; color: #666;">
-              Escaneie com seu app de pagamento (banco, carteira digital, etc.)
-              para pagar automaticamente
-            </p>
-            <img
-              src={`data:image/png;base64,${pixResposta.qrCodeImage}`}
-              alt="QR Code PIX"
-              style="max-width: 400px; width: 100%; border: 3px solid #007bff; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
-            />
-            {#if pixResposta.brCode}
+        {#if pixResposta}
+          <h3>Resposta /api/gerar-pagamento</h3>
+          <details style="margin-bottom: 20px;">
+            <summary style="cursor: pointer; color: #666;"
+              >Ver JSON completo (debug)</summary
+            >
+            <pre
+              style="background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto;">{JSON.stringify(
+                pixResposta,
+                null,
+                2,
+              )}</pre>
+          </details>
+
+          {#if pixResposta.qrCodeImage}
+            <div
+              class="qr-code-container"
+              style="margin: 20px 0; text-align: center; padding: 20px; background: #e7f3ff; border-radius: 10px; border: 2px solid #007bff;"
+            >
+              <h3 style="margin-top: 0; color: #004085;">📱 QR Code PIX</h3>
+              <p style="margin-bottom: 15px; color: #666;">
+                Escaneie com seu app de pagamento (banco, carteira digital,
+                etc.) para pagar automaticamente
+              </p>
+              <img
+                src={`data:image/png;base64,${pixResposta.qrCodeImage}`}
+                alt="QR Code PIX"
+                style="max-width: 400px; width: 100%; border: 3px solid #007bff; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
+              />
+              {#if pixResposta.brCode}
+                <div
+                  style="margin-top: 20px; padding: 15px; background: #f8f9fa; border-radius: 8px;"
+                >
+                  <p
+                    style="margin: 0 0 10px 0; font-weight: bold; color: #495057;"
+                  >
+                    Código PIX (Copiar e Colar):
+                  </p>
+                  <code
+                    style="display: block; background: white; padding: 10px; border-radius: 4px; font-size: 0.85em; word-break: break-all; border: 1px solid #dee2e6;"
+                  >
+                    {pixResposta.brCode}
+                  </code>
+                  <button
+                    on:click={() => {
+                      navigator.clipboard.writeText(pixResposta.brCode);
+                      alert("Código PIX copiado para a área de transferência!");
+                    }}
+                    style="margin-top: 10px; padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: 500;"
+                  >
+                    📋 Copiar Código PIX
+                  </button>
+                </div>
+              {/if}
               <div
-                style="margin-top: 20px; padding: 15px; background: #f8f9fa; border-radius: 8px;"
+                style="margin-top: 15px; padding: 12px; background: #fff3cd; border-radius: 5px; border-left: 4px solid #ffc107;"
+              >
+                <p style="margin: 0; font-size: 0.9em; color: #856404;">
+                  <strong>💡 Dica:</strong> Se o QR code não funcionar, copie o código
+                  acima e cole no app de pagamento
+                </p>
+              </div>
+            </div>
+          {:else if pixResposta.brCode}
+            <div
+              class="qr-code-container"
+              style="margin: 20px 0; text-align: center; padding: 20px; background: #fff3cd; border-radius: 10px; border: 2px solid #ffc107;"
+            >
+              <h3 style="margin-top: 0; color: #856404;">
+                ⚠️ QR Code não disponível
+              </h3>
+              <p style="margin-bottom: 15px; color: #666;">
+                Use o código abaixo para pagar:
+              </p>
+              <div
+                style="padding: 15px; background: #f8f9fa; border-radius: 8px;"
               >
                 <p
                   style="margin: 0 0 10px 0; font-weight: bold; color: #495057;"
@@ -732,1293 +791,1263 @@
                   📋 Copiar Código PIX
                 </button>
               </div>
-            {/if}
-            <div
-              style="margin-top: 15px; padding: 12px; background: #fff3cd; border-radius: 5px; border-left: 4px solid #ffc107;"
-            >
-              <p style="margin: 0; font-size: 0.9em; color: #856404;">
-                <strong>💡 Dica:</strong> Se o QR code não funcionar, copie o código
-                acima e cole no app de pagamento
-              </p>
             </div>
-          </div>
-        {:else if pixResposta.brCode}
-          <div
-            class="qr-code-container"
-            style="margin: 20px 0; text-align: center; padding: 20px; background: #fff3cd; border-radius: 10px; border: 2px solid #ffc107;"
-          >
-            <h3 style="margin-top: 0; color: #856404;">
-              ⚠️ QR Code não disponível
-            </h3>
-            <p style="margin-bottom: 15px; color: #666;">
-              Use o código abaixo para pagar:
-            </p>
-            <div
-              style="padding: 15px; background: #f8f9fa; border-radius: 8px;"
-            >
-              <p style="margin: 0 0 10px 0; font-weight: bold; color: #495057;">
-                Código PIX (Copiar e Colar):
-              </p>
-              <code
-                style="display: block; background: white; padding: 10px; border-radius: 4px; font-size: 0.85em; word-break: break-all; border: 1px solid #dee2e6;"
-              >
-                {pixResposta.brCode}
-              </code>
-              <button
-                on:click={() => {
-                  navigator.clipboard.writeText(pixResposta.brCode);
-                  alert("Código PIX copiado para a área de transferência!");
-                }}
-                style="margin-top: 10px; padding: 8px 16px; background: #28a745; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: 500;"
-              >
-                📋 Copiar Código PIX
-              </button>
-            </div>
-          </div>
-        {/if}
-
-        <div
-          class="payment-info"
-          style="margin: 20px 0; padding: 15px; background: #f8f9fa; border-radius: 8px;"
-        >
-          <h3>Informações do Pagamento</h3>
-          <p>
-            <strong>TXID:</strong> <code>{pixResposta.txid}</code>
-          </p>
-          <p>
-            <strong>Valor:</strong> R$ {pixResposta.valor
-              ? pixResposta.valor.toFixed(2)
-              : "0.00"}
-          </p>
-          <p>
-            <strong>Status:</strong>
-            {pixResposta.status || "AGUARDANDO"}
-          </p>
-          {#if pixResposta.expiracao}
-            <p style="margin-top: 10px; font-size: 0.9em; color: #666;">
-              ⏰ Este QR Code expira em {Math.floor(pixResposta.expiracao / 60)}
-              minutos
-            </p>
           {/if}
-        </div>
 
-        <h3>Consulta por TXID</h3>
-        <label>
-          TXID
-          <input bind:value={pixTxidConsulta} />
-        </label>
-        <button on:click={consultarPixPorTxid} disabled={carregandoPix}>
-          {carregandoPix
-            ? "Consultando..."
-            : "Consultar /api/cobranca/txid/:txid"}
-        </button>
-
-        {#if pixStatusConsulta}
-          <h4>Resposta consulta</h4>
-          <pre>{JSON.stringify(pixStatusConsulta, null, 2)}</pre>
-        {/if}
-      {/if}
-    </section>
-  {:else if aba === "cartao"}
-    <section class="cartao">
-      <h2>Cartão (e-Rede)</h2>
-
-      <h3>1. Dados do Cartão</h3>
-      <label>
-        Número do Cartão
-        <input
-          type="text"
-          bind:value={cartaoNumero}
-          on:input={onNumeroCartaoInput}
-          placeholder="0000 0000 0000 0000"
-          maxlength="19"
-        />
-        {#if cartaoBandeiraDetectada}
-          <small style="color: #28a745; font-weight: 500;">
-            ✅ Bandeira detectada: <strong
-              >{cartaoBandeiraDetectada.toUpperCase()}</strong
-            >
-          </small>
-        {:else if cartaoNumero.replace(/\s/g, "").length >= 4}
-          <small style="color: #ffc107;">
-            ⚠️ Bandeira não identificada. Verifique o número do cartão.
-          </small>
-        {:else}
-          <small>
-            Digite o número do cartão - a bandeira será detectada
-            automaticamente
-          </small>
-        {/if}
-      </label>
-      {#if cartaoBandeiraDetectada}
-        <div
-          style="padding: 10px; background: #e7f3ff; border-radius: 6px; border-left: 4px solid #007bff; margin-bottom: 1rem;"
-        >
-          <p style="margin: 0; font-size: 0.9em; color: #004085;">
-            <strong>Bandeira detectada:</strong>
-            {cartaoBandeiraDetectada.toUpperCase()}
-            {#if cartaoBandeiraDetectada === "visa"}
-              <br />Visa: 13-19 dígitos, começa com 4
-            {:else if cartaoBandeiraDetectada === "mastercard"}
-              <br />Mastercard: 16 dígitos, começa com 5
-            {:else if cartaoBandeiraDetectada === "elo"}
-              <br />Elo: 16 dígitos
-            {/if}
-          </p>
-        </div>
-      {/if}
-      <label>
-        Nome do Portador
-        <input
-          type="text"
-          bind:value={cartaoNome}
-          placeholder="NOME COMPLETO"
-        />
-      </label>
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
-        <label>
-          Mês de Expiração
-          <input type="number" min="1" max="12" bind:value={cartaoMes} />
-        </label>
-        <label>
-          Ano de Expiração
-          <input
-            type="number"
-            min={new Date().getFullYear()}
-            bind:value={cartaoAno}
-          />
-        </label>
-      </div>
-      <label>
-        CVV
-        <input
-          type="text"
-          bind:value={cartaoCVV}
-          placeholder="123"
-          maxlength="4"
-        />
-      </label>
-      <label>
-        Email do Portador
-        <input type="email" bind:value={cartaoEmail} />
-      </label>
-
-      <div style="display:none !important" class="cartoes-teste">
-        <p><strong>Cartões de Teste (Sandbox e-Rede):</strong></p>
-        <p style="font-size: 0.85em; color: #666; margin: 0.5rem 0;">
-          Clique nos botões abaixo para preencher automaticamente. A bandeira
-          será detectada automaticamente.
-        </p>
-
-        <details
-          style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
-        >
-          <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
-            >Visa</summary
-          >
           <div
-            style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
-          >
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4235647728025682";
-                cartaoNome = "TESTE VISA CREDITO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Visa Crédito
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4761120000000148";
-                cartaoNome = "TESTE VISA DEBITO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "DEBITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Visa Débito
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4895370010000005";
-                cartaoNome = "TESTE VISA TOKEN";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Visa Crédito (Token)
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4824810010000006";
-                cartaoNome = "TESTE VISA DEBITO TOKEN";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "DEBITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Visa Débito (Token)
-            </button>
-          </div>
-        </details>
-
-        <details
-          style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
-        >
-          <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
-            >Mastercard</summary
-          >
-          <div
-            style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
-          >
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "5448280000000007";
-                cartaoNome = "TESTE MASTERCARD CREDITO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Mastercard Crédito
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "5277696455399733";
-                cartaoNome = "TESTE MASTERCARD DEBITO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "DEBITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Mastercard Débito
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "2223020000000005";
-                cartaoNome = "TESTE MASTERCARD BIN2 CREDITO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Mastercard BIN2 Crédito
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "2223000148400010";
-                cartaoNome = "TESTE MASTERCARD BIN2 DEBITO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "DEBITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Mastercard BIN2 Débito
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "2223000250000004";
-                cartaoNome = "TESTE MASTERCARD BIN2 TOKEN";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Mastercard BIN2 Crédito (Token)
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "5204970000000007";
-                cartaoNome = "TESTE MASTERCARD BIN2 DEBITO TOKEN";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "DEBITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Mastercard BIN2 Débito (Token)
-            </button>
-          </div>
-        </details>
-
-        <details
-          style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
-        >
-          <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
-            >Elo</summary
-          >
-          <div
-            style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
-          >
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4389351648020055";
-                cartaoNome = "TESTE ELO CREDITO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Elo Crédito
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4514166653413658";
-                cartaoNome = "TESTE ELO DEBITO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "DEBITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Elo Débito
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4389356784017450";
-                cartaoNome = "TESTE ELO DEBITO TOKEN";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "DEBITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Elo Débito (Token)
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4389358876174389";
-                cartaoNome = "TESTE ELO CREDITO TOKEN";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Elo Crédito (Token)
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "5067230000009011";
-                cartaoNome = "TESTE ELO DEBITO 2";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "DEBITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                }
-              }}
-            >
-              Elo Débito 2
-            </button>
-          </div>
-        </details>
-
-        <details
-          style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
-        >
-          <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
-            >Outras Bandeiras</summary
-          >
-          <div
-            style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
-          >
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "6062825624254001";
-                cartaoNome = "TESTE HIPERCARD";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "hipercard";
-                  cartaoBandeiraDetectada = "hipercard";
-                }
-              }}
-            >
-              Hipercard
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "6370950847866501";
-                cartaoNome = "TESTE HIPER";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "hiper";
-                  cartaoBandeiraDetectada = "hiper";
-                }
-              }}
-            >
-              Hiper
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "36490101441625";
-                cartaoNome = "TESTE DINERS";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "diners";
-                  cartaoBandeiraDetectada = "diners";
-                }
-              }}
-            >
-              Diners
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "3569990012290937";
-                cartaoNome = "TESTE JCB";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "jcb";
-                  cartaoBandeiraDetectada = "jcb";
-                }
-              }}
-            >
-              JCB
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "3572000100200142753";
-                cartaoNome = "TESTE JCB 19";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "jcb";
-                  cartaoBandeiraDetectada = "jcb";
-                }
-              }}
-            >
-              JCB (19 dígitos)
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "371341553758128";
-                cartaoNome = "TESTE AMEX";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "1234";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "amex";
-                  cartaoBandeiraDetectada = "amex";
-                }
-              }}
-            >
-              Amex
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "6367600001405019";
-                cartaoNome = "TESTE CREDZ";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "credz";
-                  cartaoBandeiraDetectada = "credz";
-                }
-              }}
-            >
-              Credz
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "6042034400069940";
-                cartaoNome = "TESTE CABAL";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "cabal";
-                  cartaoBandeiraDetectada = "cabal";
-                }
-              }}
-            >
-              Cabal
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "6364142000000122";
-                cartaoNome = "TESTE SOROCRED";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "sorocred";
-                  cartaoBandeiraDetectada = "sorocred";
-                }
-              }}
-            >
-              Sorocred
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "6280281038975334";
-                cartaoNome = "TESTE CREDSYSTEM";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "credsystem";
-                  cartaoBandeiraDetectada = "credsystem";
-                }
-              }}
-            >
-              Credsystem
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "6031828795629272";
-                cartaoNome = "TESTE BANESCARD";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "banescard";
-                  cartaoBandeiraDetectada = "banescard";
-                }
-              }}
-            >
-              Banescard
-            </button>
-          </div>
-        </details>
-
-        <details
-          style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
-        >
-          <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
-            >Vouchers</summary
-          >
-          <div
-            style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
-          >
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "5041758436269362";
-                cartaoNome = "TESTE ELO VOUCHER";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "elo";
-                  cartaoBandeiraDetectada = "elo";
-                }
-              }}
-            >
-              Elo Voucher
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4514166603616681";
-                cartaoNome = "TESTE TICKET";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "ticket";
-                  cartaoBandeiraDetectada = "ticket";
-                }
-              }}
-            >
-              Ticket
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "4389357063526690";
-                cartaoNome = "TESTE ALELO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "alelo";
-                  cartaoBandeiraDetectada = "alelo";
-                }
-              }}
-            >
-              Alelo
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "6363688827373622";
-                cartaoNome = "TESTE SODEXO";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "sodexo";
-                  cartaoBandeiraDetectada = "sodexo";
-                }
-              }}
-            >
-              Sodexo
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "5284776885068867";
-                cartaoNome = "TESTE CAJU";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "caju";
-                  cartaoBandeiraDetectada = "caju";
-                }
-              }}
-            >
-              Caju
-            </button>
-            <button
-              type="button"
-              class="btn-teste"
-              on:click={() => {
-                cartaoNumero = "5490630354637860";
-                cartaoNome = "TESTE FLEX";
-                cartaoMes = 1;
-                cartaoAno = 2035;
-                cartaoCVV = "123";
-                cartaoTipo = "CREDITO";
-                const bandeiraDetectada = detectarBandeira(cartaoNumero);
-                if (bandeiraDetectada) {
-                  cartaoBandeira = bandeiraDetectada;
-                  cartaoBandeiraDetectada = bandeiraDetectada;
-                } else {
-                  cartaoBandeira = "flex";
-                  cartaoBandeiraDetectada = "flex";
-                }
-              }}
-            >
-              Flex
-            </button>
-          </div>
-        </details>
-      </div>
-
-      {#if erroValidacaoCartao}
-        <div class="erro">{erroValidacaoCartao}</div>
-      {/if}
-
-      <div style="display:none" class="info-box">
-        <p><strong>ℹ️ Fluxo Automático:</strong></p>
-        <ul>
-          <li>O backend tokeniza automaticamente (Visa/Mastercard)</li>
-          <li>3DS/DataOnly é aplicado automaticamente quando necessário</li>
-          <li>Zero Dollar Authorization valida o cartão antes da transação</li>
-        </ul>
-      </div>
-
-      <h3>Configurar Transação</h3>
-      <label>
-        Tipo
-        <select bind:value={cartaoTipo}>
-          <option value="CREDITO">Crédito</option>
-          <option value="DEBITO">Débito</option>
-        </select>
-      </label>
-      {#if cartaoTipo === "CREDITO"}
-        <label>
-          Parcelas
-          <input type="number" min="1" max="12" bind:value={cartaoParcelas} />
-        </label>
-      {/if}
-
-      <button
-        on:click={() => gerarPagamento(cartaoTipo)}
-        disabled={carregandoCartao}
-      >
-        {carregandoCartao ? "Processando..." : "Doar"}
-      </button>
-
-      {#if cartaoResposta}
-        <h3>Resposta /api/gerar-pagamento</h3>
-
-        {#if cartaoResposta.requires3DS && cartaoResposta.threeDSecureUrl}
-          <div
-            style="margin: 20px 0; padding: 15px; background: #e7f3ff; border-radius: 8px; border: 2px solid #007bff;"
-          >
-            <h4 style="margin-top: 0; color: #004085;">
-              🔒 Autenticação 3DS Necessária
-            </h4>
-            <p style="margin-bottom: 10px; color: #666;">
-              Um pop-up foi aberto para autenticação 3DS. Complete a
-              autenticação no pop-up.
-            </p>
-            {#if popup3DS && !popup3DS.closed}
-              <p style="color: #28a745; font-weight: 500;">
-                ✅ Pop-up aberto - Complete a autenticação
-              </p>
-            {:else if verificandoStatus3DS}
-              <p style="color: #ffc107; font-weight: 500;">
-                ⏳ Verificando status da transação...
-              </p>
-            {:else}
-              <p style="color: #666; font-size: 0.9em;">
-                ℹ️ Pop-up fechado. Status sendo verificado automaticamente.
-              </p>
-            {/if}
-            {#if cartaoResposta.threeDSecureDisplayMode}
-              <p style="font-size: 0.85em; color: #666; margin-top: 10px;">
-                <strong>Modo:</strong>
-                {cartaoResposta.threeDSecureDisplayMode}
-              </p>
-            {/if}
-          </div>
-        {/if}
-
-        <details style="margin-bottom: 20px;">
-          <summary style="cursor: pointer; color: #666;"
-            >Ver JSON completo (debug)</summary
-          >
-          <pre
-            style="background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto;">{JSON.stringify(
-              cartaoResposta,
-              null,
-              2,
-            )}</pre>
-        </details>
-
-        {#if cartaoResposta.status}
-          {@const statusStyle =
-            cartaoResposta.status === "CONFIRMADA"
-              ? "background: #d4edda; color: #155724;"
-              : cartaoResposta.status === "PENDENTE_3DS"
-                ? "background: #fff3cd; color: #856404;"
-                : cartaoResposta.status === "NEGADA"
-                  ? "background: #f8d7da; color: #721c24;"
-                  : "background: #e2e3e5; color: #383d41;"}
-          <div
+            class="payment-info"
             style="margin: 20px 0; padding: 15px; background: #f8f9fa; border-radius: 8px;"
           >
-            <h4>Status da Transação</h4>
+            <h3>Informações do Pagamento</h3>
+            <p>
+              <strong>TXID:</strong> <code>{pixResposta.txid}</code>
+            </p>
+            <p>
+              <strong>Valor:</strong> R$ {pixResposta.valor
+                ? pixResposta.valor.toFixed(2)
+                : "0.00"}
+            </p>
             <p>
               <strong>Status:</strong>
-              <span
-                style="padding: 4px 8px; border-radius: 4px; font-weight: 500; {statusStyle}"
+              {pixResposta.status || "AGUARDANDO"}
+            </p>
+            {#if pixResposta.expiracao}
+              <p style="margin-top: 10px; font-size: 0.9em; color: #666;">
+                ⏰ Este QR Code expira em {Math.floor(
+                  pixResposta.expiracao / 60,
+                )}
+                minutos
+              </p>
+            {/if}
+          </div>
+
+          <h3>Consulta por TXID</h3>
+          <label>
+            TXID
+            <input bind:value={pixTxidConsulta} />
+          </label>
+          <button on:click={consultarPixPorTxid} disabled={carregandoPix}>
+            {carregandoPix
+              ? "Consultando..."
+              : "Consultar /api/cobranca/txid/:txid"}
+          </button>
+
+          {#if pixStatusConsulta}
+            <h4>Resposta consulta</h4>
+            <pre>{JSON.stringify(pixStatusConsulta, null, 2)}</pre>
+          {/if}
+        {/if}
+      </section>
+    {:else if aba === "cartao"}
+      <section class="cartao">
+        <h2>Cartão (e-Rede)</h2>
+
+        <h3>1. Dados do Cartão</h3>
+        <label>
+          Número do Cartão
+          <input
+            type="text"
+            bind:value={cartaoNumero}
+            on:input={onNumeroCartaoInput}
+            placeholder="0000 0000 0000 0000"
+            maxlength="19"
+          />
+          {#if cartaoBandeiraDetectada}
+            <small style="color: #28a745; font-weight: 500;">
+              ✅ Bandeira detectada: <strong
+                >{cartaoBandeiraDetectada.toUpperCase()}</strong
               >
-                {cartaoResposta.status}
-              </span>
+            </small>
+          {:else if cartaoNumero.replace(/\s/g, "").length >= 4}
+            <small style="color: #ffc107;">
+              ⚠️ Bandeira não identificada. Verifique o número do cartão.
+            </small>
+          {:else}
+            <small>
+              Digite o número do cartão - a bandeira será detectada
+              automaticamente
+            </small>
+          {/if}
+        </label>
+        {#if cartaoBandeiraDetectada}
+          <div
+            style="padding: 10px; background: #e7f3ff; border-radius: 6px; border-left: 4px solid #007bff; margin-bottom: 1rem;"
+          >
+            <p style="margin: 0; font-size: 0.9em; color: #004085;">
+              <strong>Bandeira detectada:</strong>
+              {cartaoBandeiraDetectada.toUpperCase()}
+              {#if cartaoBandeiraDetectada === "visa"}
+                <br />Visa: 13-19 dígitos, começa com 4
+              {:else if cartaoBandeiraDetectada === "mastercard"}
+                <br />Mastercard: 16 dígitos, começa com 5
+              {:else if cartaoBandeiraDetectada === "elo"}
+                <br />Elo: 16 dígitos
+              {/if}
             </p>
-            {#if cartaoResposta.autorizacao}
-              <p>
-                <strong>Autorização:</strong>
-                {cartaoResposta.autorizacao.codigo || "N/A"} - {cartaoResposta
-                  .autorizacao.status || "N/A"}
-              </p>
-            {/if}
-            {#if cartaoResposta.txid}
-              <p>
-                <strong>TXID:</strong> <code>{cartaoResposta.txid}</code>
-              </p>
-            {/if}
-            {#if cartaoResposta.valor}
-              <p>
-                <strong>Valor:</strong> R$ {cartaoResposta.valor.toFixed(2)}
-              </p>
-            {/if}
           </div>
         {/if}
-      {/if}
-    </section>
-  {:else}
-    <section class="cripto">
-      <h2>Cripto (Stellar)</h2>
+        <label>
+          Nome do Portador
+          <input
+            type="text"
+            bind:value={cartaoNome}
+            placeholder="NOME COMPLETO"
+          />
+        </label>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+          <label>
+            Mês de Expiração
+            <input type="number" min="1" max="12" bind:value={cartaoMes} />
+          </label>
+          <label>
+            Ano de Expiração
+            <input
+              type="number"
+              min={new Date().getFullYear()}
+              bind:value={cartaoAno}
+            />
+          </label>
+        </div>
+        <label>
+          CVV
+          <input
+            type="text"
+            bind:value={cartaoCVV}
+            placeholder="123"
+            maxlength="4"
+          />
+        </label>
+        <label>
+          Email do Portador
+          <input type="email" bind:value={cartaoEmail} />
+        </label>
 
-      <div class="aviso-cripto">
-        <strong>⚠️ Importante:</strong>
-        <p>
-          Por favor, mantenha esta página aberta até a confirmação do pagamento
-          (aprox. 5 segundos).
-        </p>
-        <p>
-          Se você fechar a página antes da confirmação, use o botão "Verificar
-          via memo" abaixo para validar o pagamento.
-        </p>
-      </div>
+        <div style="display:none !important" class="cartoes-teste">
+          <p><strong>Cartões de Teste (Sandbox e-Rede):</strong></p>
+          <p style="font-size: 0.85em; color: #666; margin: 0.5rem 0;">
+            Clique nos botões abaixo para preencher automaticamente. A bandeira
+            será detectada automaticamente.
+          </p>
 
-      <label>
-        Moeda
-        <select bind:value={cryptoCurrency}>
-          <option value="USDC">USDC</option>
-          <option value="XLM">XLM</option>
-        </select>
-      </label>
-
-      <button
-        on:click={() => gerarPagamento("CRIPTO")}
-        disabled={carregandoCripto}
-      >
-        {carregandoCripto ? "Gerando..." : "Doar"}
-      </button>
-
-      {#if cryptoResposta}
-        <h3>Resposta /api/gerar-pagamento</h3>
-        <details style="margin-bottom: 20px;">
-          <summary style="cursor: pointer; color: #666;"
-            >Ver JSON completo (debug)</summary
+          <details
+            style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
           >
-          <pre
-            style="background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto;">{JSON.stringify(
-              cryptoResposta,
-              null,
-              2,
-            )}</pre>
-        </details>
-
-        {#if cryptoResposta.qr_code_address && cryptoResposta.qr_code_memo}
-          <div
-            class="qr-code-container"
-            style="margin: 20px 0; text-align: center; padding: 20px; background: #e7f3ff; border-radius: 10px; border: 2px solid #007bff;"
-          >
-            <h3 style="margin-top: 0; color: #004085;">
-              📱 Escaneie os QR Codes Separados
-            </h3>
-            <p style="margin-bottom: 20px; color: #666;">
-              <strong>Método recomendado para Freighter:</strong> Escaneie primeiro
-              o endereço, depois o memo
-            </p>
-
+            <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
+              >Visa</summary
+            >
             <div
-              style="display: flex; gap: 20px; justify-content: center; flex-wrap: wrap;"
+              style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
             >
-              <div style="flex: 1; min-width: 300px; max-width: 400px;">
-                <h4 style="color: #007bff; margin-bottom: 10px;">
-                  1️⃣ QR Code do Endereço
-                </h4>
-                <p style="font-size: 0.85em; color: #666; margin-bottom: 10px;">
-                  Escaneie este QR code no Freighter para preencher o endereço
-                  automaticamente
-                </p>
-                <img
-                  src={cryptoResposta.qr_code_address}
-                  alt="QR Code - Endereço Stellar"
-                  style="max-width: 100%; border: 3px solid #007bff; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
-                />
-                <p
-                  style="font-size: 0.75em; color: #666; margin-top: 8px; word-break: break-all;"
-                >
-                  <strong>Endereço:</strong>
-                  {cryptoResposta.recipient_address}
-                </p>
-              </div>
-
-              <div style="flex: 1; min-width: 300px; max-width: 400px;">
-                <h4 style="color: #28a745; margin-bottom: 10px;">
-                  2️⃣ QR Code do Memo
-                </h4>
-                <p style="font-size: 0.85em; color: #666; margin-bottom: 10px;">
-                  Escaneie este QR code para copiar o memo e preencher
-                  manualmente no Freighter
-                </p>
-                <img
-                  src={cryptoResposta.qr_code_memo}
-                  alt="QR Code - Memo"
-                  style="max-width: 100%; border: 3px solid #28a745; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
-                />
-                <p
-                  style="font-size: 0.75em; color: #666; margin-top: 8px; word-break: break-all;"
-                >
-                  <strong>Memo:</strong>
-                  {cryptoResposta.memo}
-                </p>
-              </div>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4235647728025682";
+                  cartaoNome = "TESTE VISA CREDITO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Visa Crédito
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4761120000000148";
+                  cartaoNome = "TESTE VISA DEBITO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "DEBITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Visa Débito
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4895370010000005";
+                  cartaoNome = "TESTE VISA TOKEN";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Visa Crédito (Token)
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4824810010000006";
+                  cartaoNome = "TESTE VISA DEBITO TOKEN";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "DEBITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Visa Débito (Token)
+              </button>
             </div>
+          </details>
 
+          <details
+            style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
+          >
+            <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
+              >Mastercard</summary
+            >
             <div
-              style="margin-top: 20px; padding: 15px; background: #fff3cd; border-radius: 5px; border-left: 4px solid #ffc107;"
+              style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
             >
-              <p style="margin: 0; font-size: 0.9em; color: #856404;">
-                <strong>📝 Instruções:</strong><br />
-                1. Abra o Freighter e vá em "Send" (Enviar)<br />
-                2. Escaneie o <strong>QR Code do Endereço</strong> (1️⃣) - o
-                endereço será preenchido automaticamente<br />
-                3. Preencha o <strong>valor</strong> manualmente:
-                <strong>{cryptoResposta.valor} {cryptoResposta.currency}</strong
-                ><br />
-                4. Escaneie o <strong>QR Code do Memo</strong> (2️⃣) ou copie o
-                memo manualmente<br />
-                5. Cole o memo no campo "Memo" do Freighter<br />
-                6. Complete o pagamento
-              </p>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "5448280000000007";
+                  cartaoNome = "TESTE MASTERCARD CREDITO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Mastercard Crédito
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "5277696455399733";
+                  cartaoNome = "TESTE MASTERCARD DEBITO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "DEBITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Mastercard Débito
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "2223020000000005";
+                  cartaoNome = "TESTE MASTERCARD BIN2 CREDITO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Mastercard BIN2 Crédito
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "2223000148400010";
+                  cartaoNome = "TESTE MASTERCARD BIN2 DEBITO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "DEBITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Mastercard BIN2 Débito
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "2223000250000004";
+                  cartaoNome = "TESTE MASTERCARD BIN2 TOKEN";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Mastercard BIN2 Crédito (Token)
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "5204970000000007";
+                  cartaoNome = "TESTE MASTERCARD BIN2 DEBITO TOKEN";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "DEBITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Mastercard BIN2 Débito (Token)
+              </button>
             </div>
-          </div>
-        {:else if cryptoResposta.qr_code && cryptoResposta.qr_code.length > 0}
-          <div
-            class="qr-code-container"
-            style="margin: 20px 0; text-align: center; padding: 20px; background: #f0f0f0; border-radius: 10px;"
-          >
-            <h3 style="margin-top: 0;">📱 Escaneie o QR Code para Pagar</h3>
-            <p style="margin-bottom: 15px; color: #666;">
-              Escaneie com sua carteira Stellar (Freighter, Lobstr, etc.) para
-              pagar automaticamente
-            </p>
-            {#if cryptoResposta.qr_code_alt}
-              <div style="margin-bottom: 25px;">
-                <p
-                  style="font-size: 0.9em; color: #28a745; margin-bottom: 10px; font-weight: bold;"
-                >
-                  🔄 <strong>QR Code Alternativo</strong> (recomendado para Freighter):
-                </p>
-                <img
-                  src={cryptoResposta.qr_code_alt}
-                  alt="QR Code Stellar Payment (Alternativo)"
-                  style="max-width: 400px; width: 100%; border: 3px solid #28a745; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
-                />
-                <p style="font-size: 0.8em; color: #666; margin-top: 8px;">
-                  ✅ Este QR code <strong>inclui o memo</strong> (necessário
-                  para identificar a transação)
-                  <br />⚠️ Apenas não inclui memo_type (melhor compatibilidade
-                  com Freighter)
-                </p>
-              </div>
-            {/if}
+          </details>
 
-            <div>
-              <p style="font-size: 0.9em; color: #666; margin-bottom: 10px;">
-                QR Code Padrão (com memo_type):
-              </p>
-              <img
-                src={cryptoResposta.qr_code}
-                alt="QR Code Stellar Payment"
-                style="max-width: 400px; width: 100%; border: 3px solid #007bff; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
-              />
-            </div>
-            {#if cryptoResposta.stellar_uri}
-              <div style="margin-top: 20px;">
-                <a
-                  href={cryptoResposta.stellar_uri}
-                  target="_blank"
-                  style="display: inline-block; padding: 12px 24px; background: #007bff; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; margin-bottom: 10px;"
-                >
-                  🔗 Abrir na Carteira Stellar
-                </a>
-                <p style="font-size: 0.85em; color: #666; margin-top: 10px;">
-                  💡 Dica: Se o QR code não funcionar, copie o URI abaixo e cole
-                  no Freighter:
-                </p>
-                <code
-                  style="display: block; background: #f5f5f5; padding: 8px; border-radius: 4px; font-size: 0.8em; word-break: break-all; margin-top: 5px;"
-                >
-                  {cryptoResposta.stellar_uri}
-                </code>
-              </div>
-            {/if}
-          </div>
-        {:else if cryptoResposta.stellar_uri}
-          <div
-            class="qr-code-container"
-            style="margin: 20px 0; text-align: center; padding: 20px; background: #fff3cd; border-radius: 10px; border: 2px solid #ffc107;"
+          <details
+            style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
           >
-            <h3 style="margin-top: 0;">⚠️ QR Code não disponível</h3>
-            <p style="margin-bottom: 15px;">
-              Use o botão abaixo para abrir diretamente na sua carteira Stellar:
-            </p>
-            <a
-              href={cryptoResposta.stellar_uri}
-              target="_blank"
-              style="display: inline-block; padding: 12px 24px; background: #007bff; color: white; text-decoration: none; border-radius: 5px; font-weight: bold;"
+            <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
+              >Elo</summary
             >
-              🔗 Abrir na Carteira Stellar
-            </a>
-          </div>
+            <div
+              style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
+            >
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4389351648020055";
+                  cartaoNome = "TESTE ELO CREDITO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Elo Crédito
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4514166653413658";
+                  cartaoNome = "TESTE ELO DEBITO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "DEBITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Elo Débito
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4389356784017450";
+                  cartaoNome = "TESTE ELO DEBITO TOKEN";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "DEBITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Elo Débito (Token)
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4389358876174389";
+                  cartaoNome = "TESTE ELO CREDITO TOKEN";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Elo Crédito (Token)
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "5067230000009011";
+                  cartaoNome = "TESTE ELO DEBITO 2";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "DEBITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  }
+                }}
+              >
+                Elo Débito 2
+              </button>
+            </div>
+          </details>
+
+          <details
+            style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
+          >
+            <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
+              >Outras Bandeiras</summary
+            >
+            <div
+              style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
+            >
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "6062825624254001";
+                  cartaoNome = "TESTE HIPERCARD";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "hipercard";
+                    cartaoBandeiraDetectada = "hipercard";
+                  }
+                }}
+              >
+                Hipercard
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "6370950847866501";
+                  cartaoNome = "TESTE HIPER";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "hiper";
+                    cartaoBandeiraDetectada = "hiper";
+                  }
+                }}
+              >
+                Hiper
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "36490101441625";
+                  cartaoNome = "TESTE DINERS";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "diners";
+                    cartaoBandeiraDetectada = "diners";
+                  }
+                }}
+              >
+                Diners
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "3569990012290937";
+                  cartaoNome = "TESTE JCB";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "jcb";
+                    cartaoBandeiraDetectada = "jcb";
+                  }
+                }}
+              >
+                JCB
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "3572000100200142753";
+                  cartaoNome = "TESTE JCB 19";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "jcb";
+                    cartaoBandeiraDetectada = "jcb";
+                  }
+                }}
+              >
+                JCB (19 dígitos)
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "371341553758128";
+                  cartaoNome = "TESTE AMEX";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "1234";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "amex";
+                    cartaoBandeiraDetectada = "amex";
+                  }
+                }}
+              >
+                Amex
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "6367600001405019";
+                  cartaoNome = "TESTE CREDZ";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "credz";
+                    cartaoBandeiraDetectada = "credz";
+                  }
+                }}
+              >
+                Credz
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "6042034400069940";
+                  cartaoNome = "TESTE CABAL";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "cabal";
+                    cartaoBandeiraDetectada = "cabal";
+                  }
+                }}
+              >
+                Cabal
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "6364142000000122";
+                  cartaoNome = "TESTE SOROCRED";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "sorocred";
+                    cartaoBandeiraDetectada = "sorocred";
+                  }
+                }}
+              >
+                Sorocred
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "6280281038975334";
+                  cartaoNome = "TESTE CREDSYSTEM";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "credsystem";
+                    cartaoBandeiraDetectada = "credsystem";
+                  }
+                }}
+              >
+                Credsystem
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "6031828795629272";
+                  cartaoNome = "TESTE BANESCARD";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "banescard";
+                    cartaoBandeiraDetectada = "banescard";
+                  }
+                }}
+              >
+                Banescard
+              </button>
+            </div>
+          </details>
+
+          <details
+            style="margin: 1rem 0; border: 1px solid #dee2e6; border-radius: 6px; padding: 0.5rem;"
+          >
+            <summary style="cursor: pointer; font-weight: 500; padding: 0.5rem;"
+              >Vouchers</summary
+            >
+            <div
+              style="display: flex; gap: 0.5rem; flex-wrap: wrap; padding: 0.5rem;"
+            >
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "5041758436269362";
+                  cartaoNome = "TESTE ELO VOUCHER";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "elo";
+                    cartaoBandeiraDetectada = "elo";
+                  }
+                }}
+              >
+                Elo Voucher
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4514166603616681";
+                  cartaoNome = "TESTE TICKET";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "ticket";
+                    cartaoBandeiraDetectada = "ticket";
+                  }
+                }}
+              >
+                Ticket
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "4389357063526690";
+                  cartaoNome = "TESTE ALELO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "alelo";
+                    cartaoBandeiraDetectada = "alelo";
+                  }
+                }}
+              >
+                Alelo
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "6363688827373622";
+                  cartaoNome = "TESTE SODEXO";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "sodexo";
+                    cartaoBandeiraDetectada = "sodexo";
+                  }
+                }}
+              >
+                Sodexo
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "5284776885068867";
+                  cartaoNome = "TESTE CAJU";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "caju";
+                    cartaoBandeiraDetectada = "caju";
+                  }
+                }}
+              >
+                Caju
+              </button>
+              <button
+                type="button"
+                class="btn-teste"
+                on:click={() => {
+                  cartaoNumero = "5490630354637860";
+                  cartaoNome = "TESTE FLEX";
+                  cartaoMes = 1;
+                  cartaoAno = 2035;
+                  cartaoCVV = "123";
+                  cartaoTipo = "CREDITO";
+                  const bandeiraDetectada = detectarBandeira(cartaoNumero);
+                  if (bandeiraDetectada) {
+                    cartaoBandeira = bandeiraDetectada;
+                    cartaoBandeiraDetectada = bandeiraDetectada;
+                  } else {
+                    cartaoBandeira = "flex";
+                    cartaoBandeiraDetectada = "flex";
+                  }
+                }}
+              >
+                Flex
+              </button>
+            </div>
+          </details>
+        </div>
+
+        {#if erroValidacaoCartao}
+          <div class="erro">{erroValidacaoCartao}</div>
         {/if}
 
-        <div
-          class="payment-info"
-          style="margin: 20px 0; padding: 15px; background: #f8f9fa; border-radius: 8px;"
+        <div style="display:none" class="info-box">
+          <p><strong>ℹ️ Fluxo Automático:</strong></p>
+          <ul>
+            <li>O backend tokeniza automaticamente (Visa/Mastercard)</li>
+            <li>3DS/DataOnly é aplicado automaticamente quando necessário</li>
+            <li>
+              Zero Dollar Authorization valida o cartão antes da transação
+            </li>
+          </ul>
+        </div>
+
+        <h3>Configurar Transação</h3>
+        <label>
+          Tipo
+          <select bind:value={cartaoTipo}>
+            <option value="CREDITO">Crédito</option>
+            <option value="DEBITO">Débito</option>
+          </select>
+        </label>
+        {#if cartaoTipo === "CREDITO"}
+          <label>
+            Parcelas
+            <input type="number" min="1" max="12" bind:value={cartaoParcelas} />
+          </label>
+        {/if}
+
+        <button
+          on:click={() => gerarPagamento(cartaoTipo)}
+          disabled={carregandoCartao}
         >
-          <h3>Informações do Pagamento</h3>
+          {carregandoCartao ? "Processando..." : "Doar"}
+        </button>
+
+        {#if cartaoResposta}
+          <h3>Resposta /api/gerar-pagamento</h3>
+
+          {#if cartaoResposta.requires3DS && cartaoResposta.threeDSecureUrl}
+            <div
+              style="margin: 20px 0; padding: 15px; background: #e7f3ff; border-radius: 8px; border: 2px solid #007bff;"
+            >
+              <h4 style="margin-top: 0; color: #004085;">
+                🔒 Autenticação 3DS Necessária
+              </h4>
+              <p style="margin-bottom: 10px; color: #666;">
+                Um pop-up foi aberto para autenticação 3DS. Complete a
+                autenticação no pop-up.
+              </p>
+              {#if popup3DS && !popup3DS.closed}
+                <p style="color: #28a745; font-weight: 500;">
+                  ✅ Pop-up aberto - Complete a autenticação
+                </p>
+              {:else if verificandoStatus3DS}
+                <p style="color: #ffc107; font-weight: 500;">
+                  ⏳ Verificando status da transação...
+                </p>
+              {:else}
+                <p style="color: #666; font-size: 0.9em;">
+                  ℹ️ Pop-up fechado. Status sendo verificado automaticamente.
+                </p>
+              {/if}
+              {#if cartaoResposta.threeDSecureDisplayMode}
+                <p style="font-size: 0.85em; color: #666; margin-top: 10px;">
+                  <strong>Modo:</strong>
+                  {cartaoResposta.threeDSecureDisplayMode}
+                </p>
+              {/if}
+            </div>
+          {/if}
+
+          <details style="margin-bottom: 20px;">
+            <summary style="cursor: pointer; color: #666;"
+              >Ver JSON completo (debug)</summary
+            >
+            <pre
+              style="background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto;">{JSON.stringify(
+                cartaoResposta,
+                null,
+                2,
+              )}</pre>
+          </details>
+
+          {#if cartaoResposta.status}
+            {@const statusStyle =
+              cartaoResposta.status === "CONFIRMADA"
+                ? "background: #d4edda; color: #155724;"
+                : cartaoResposta.status === "PENDENTE_3DS"
+                  ? "background: #fff3cd; color: #856404;"
+                  : cartaoResposta.status === "NEGADA"
+                    ? "background: #f8d7da; color: #721c24;"
+                    : "background: #e2e3e5; color: #383d41;"}
+            <div
+              style="margin: 20px 0; padding: 15px; background: #f8f9fa; border-radius: 8px;"
+            >
+              <h4>Status da Transação</h4>
+              <p>
+                <strong>Status:</strong>
+                <span
+                  style="padding: 4px 8px; border-radius: 4px; font-weight: 500; {statusStyle}"
+                >
+                  {cartaoResposta.status}
+                </span>
+              </p>
+              {#if cartaoResposta.autorizacao}
+                <p>
+                  <strong>Autorização:</strong>
+                  {cartaoResposta.autorizacao.codigo || "N/A"} - {cartaoResposta
+                    .autorizacao.status || "N/A"}
+                </p>
+              {/if}
+              {#if cartaoResposta.txid}
+                <p>
+                  <strong>TXID:</strong> <code>{cartaoResposta.txid}</code>
+                </p>
+              {/if}
+              {#if cartaoResposta.valor}
+                <p>
+                  <strong>Valor:</strong> R$ {cartaoResposta.valor.toFixed(2)}
+                </p>
+              {/if}
+            </div>
+          {/if}
+        {/if}
+      </section>
+    {:else}
+      <section class="cripto">
+        <h2>Cripto (Stellar)</h2>
+
+        <div class="aviso-cripto">
+          <strong>⚠️ Importante:</strong>
           <p>
-            <strong>Valor:</strong>
-            {cryptoResposta.valor}
-            {cryptoResposta.currency}
+            Por favor, mantenha esta página aberta até a confirmação do
+            pagamento (aprox. 5 segundos).
           </p>
           <p>
-            <strong>Endereço:</strong>
-            <code>{cryptoResposta.recipient_address}</code>
-          </p>
-          <p>
-            <strong>Memo:</strong> <code>{cryptoResposta.memo}</code>
-          </p>
-          <p style="margin-top: 10px; font-size: 0.9em; color: #666;">
-            ⚠️ Se não usar o QR code, envie manualmente para o endereço acima
-            com o memo especificado.
+            Se você fechar a página antes da confirmação, use o botão "Verificar
+            via memo" abaixo para validar o pagamento.
           </p>
         </div>
 
-        <h3>Confirmação automática (hash conhecido)</h3>
-        <p>
-          Após pagar na testnet, copie o <strong>hash</strong> da transação
-          Stellar e informe abaixo para chamar
-          <code>/api/confirm-donation</code>.
-        </p>
         <label>
-          Hash da transação Stellar
-          <input bind:value={cryptoHash} />
+          Moeda
+          <select bind:value={cryptoCurrency}>
+            <option value="USDC">USDC</option>
+            <option value="XLM">XLM</option>
+          </select>
         </label>
+
         <button
-          on:click={confirmarCriptoPorHash}
+          on:click={() => gerarPagamento("CRIPTO")}
+          disabled={carregandoCripto}
+        >
+          {carregandoCripto ? "Gerando..." : "Doar"}
+        </button>
+
+        {#if cryptoResposta}
+          <h3>Resposta /api/gerar-pagamento</h3>
+          <details style="margin-bottom: 20px;">
+            <summary style="cursor: pointer; color: #666;"
+              >Ver JSON completo (debug)</summary
+            >
+            <pre
+              style="background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto;">{JSON.stringify(
+                cryptoResposta,
+                null,
+                2,
+              )}</pre>
+          </details>
+
+          {#if cryptoResposta.qr_code_address && cryptoResposta.qr_code_memo}
+            <div
+              class="qr-code-container"
+              style="margin: 20px 0; text-align: center; padding: 20px; background: #e7f3ff; border-radius: 10px; border: 2px solid #007bff;"
+            >
+              <h3 style="margin-top: 0; color: #004085;">
+                📱 Escaneie os QR Codes Separados
+              </h3>
+              <p style="margin-bottom: 20px; color: #666;">
+                <strong>Método recomendado para Freighter:</strong> Escaneie primeiro
+                o endereço, depois o memo
+              </p>
+
+              <div
+                style="display: flex; gap: 20px; justify-content: center; flex-wrap: wrap;"
+              >
+                <div style="flex: 1; min-width: 300px; max-width: 400px;">
+                  <h4 style="color: #007bff; margin-bottom: 10px;">
+                    1️⃣ QR Code do Endereço
+                  </h4>
+                  <p
+                    style="font-size: 0.85em; color: #666; margin-bottom: 10px;"
+                  >
+                    Escaneie este QR code no Freighter para preencher o endereço
+                    automaticamente
+                  </p>
+                  <img
+                    src={cryptoResposta.qr_code_address}
+                    alt="QR Code - Endereço Stellar"
+                    style="max-width: 100%; border: 3px solid #007bff; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
+                  />
+                  <p
+                    style="font-size: 0.75em; color: #666; margin-top: 8px; word-break: break-all;"
+                  >
+                    <strong>Endereço:</strong>
+                    {cryptoResposta.recipient_address}
+                  </p>
+                </div>
+
+                <div style="flex: 1; min-width: 300px; max-width: 400px;">
+                  <h4 style="color: #28a745; margin-bottom: 10px;">
+                    2️⃣ QR Code do Memo
+                  </h4>
+                  <p
+                    style="font-size: 0.85em; color: #666; margin-bottom: 10px;"
+                  >
+                    Escaneie este QR code para copiar o memo e preencher
+                    manualmente no Freighter
+                  </p>
+                  <img
+                    src={cryptoResposta.qr_code_memo}
+                    alt="QR Code - Memo"
+                    style="max-width: 100%; border: 3px solid #28a745; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
+                  />
+                  <p
+                    style="font-size: 0.75em; color: #666; margin-top: 8px; word-break: break-all;"
+                  >
+                    <strong>Memo:</strong>
+                    {cryptoResposta.memo}
+                  </p>
+                </div>
+              </div>
+
+              <div
+                style="margin-top: 20px; padding: 15px; background: #fff3cd; border-radius: 5px; border-left: 4px solid #ffc107;"
+              >
+                <p style="margin: 0; font-size: 0.9em; color: #856404;">
+                  <strong>📝 Instruções:</strong><br />
+                  1. Abra o Freighter e vá em "Send" (Enviar)<br />
+                  2. Escaneie o <strong>QR Code do Endereço</strong> (1️⃣) - o
+                  endereço será preenchido automaticamente<br />
+                  3. Preencha o <strong>valor</strong> manualmente:
+                  <strong
+                    >{cryptoResposta.valor} {cryptoResposta.currency}</strong
+                  ><br />
+                  4. Escaneie o <strong>QR Code do Memo</strong> (2️⃣) ou copie o
+                  memo manualmente<br />
+                  5. Cole o memo no campo "Memo" do Freighter<br />
+                  6. Complete o pagamento
+                </p>
+              </div>
+            </div>
+          {:else if cryptoResposta.qr_code && cryptoResposta.qr_code.length > 0}
+            <div
+              class="qr-code-container"
+              style="margin: 20px 0; text-align: center; padding: 20px; background: #f0f0f0; border-radius: 10px;"
+            >
+              <h3 style="margin-top: 0;">📱 Escaneie o QR Code para Pagar</h3>
+              <p style="margin-bottom: 15px; color: #666;">
+                Escaneie com sua carteira Stellar (Freighter, Lobstr, etc.) para
+                pagar automaticamente
+              </p>
+              {#if cryptoResposta.qr_code_alt}
+                <div style="margin-bottom: 25px;">
+                  <p
+                    style="font-size: 0.9em; color: #28a745; margin-bottom: 10px; font-weight: bold;"
+                  >
+                    🔄 <strong>QR Code Alternativo</strong> (recomendado para Freighter):
+                  </p>
+                  <img
+                    src={cryptoResposta.qr_code_alt}
+                    alt="QR Code Stellar Payment (Alternativo)"
+                    style="max-width: 400px; width: 100%; border: 3px solid #28a745; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
+                  />
+                  <p style="font-size: 0.8em; color: #666; margin-top: 8px;">
+                    ✅ Este QR code <strong>inclui o memo</strong> (necessário
+                    para identificar a transação)
+                    <br />⚠️ Apenas não inclui memo_type (melhor compatibilidade
+                    com Freighter)
+                  </p>
+                </div>
+              {/if}
+
+              <div>
+                <p style="font-size: 0.9em; color: #666; margin-bottom: 10px;">
+                  QR Code Padrão (com memo_type):
+                </p>
+                <img
+                  src={cryptoResposta.qr_code}
+                  alt="QR Code Stellar Payment"
+                  style="max-width: 400px; width: 100%; border: 3px solid #007bff; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
+                />
+              </div>
+              {#if cryptoResposta.stellar_uri}
+                <div style="margin-top: 20px;">
+                  <a
+                    href={cryptoResposta.stellar_uri}
+                    target="_blank"
+                    style="display: inline-block; padding: 12px 24px; background: #007bff; color: white; text-decoration: none; border-radius: 5px; font-weight: bold; margin-bottom: 10px;"
+                  >
+                    🔗 Abrir na Carteira Stellar
+                  </a>
+                  <p style="font-size: 0.85em; color: #666; margin-top: 10px;">
+                    💡 Dica: Se o QR code não funcionar, copie o URI abaixo e
+                    cole no Freighter:
+                  </p>
+                  <code
+                    style="display: block; background: #f5f5f5; padding: 8px; border-radius: 4px; font-size: 0.8em; word-break: break-all; margin-top: 5px;"
+                  >
+                    {cryptoResposta.stellar_uri}
+                  </code>
+                </div>
+              {/if}
+            </div>
+          {:else if cryptoResposta.stellar_uri}
+            <div
+              class="qr-code-container"
+              style="margin: 20px 0; text-align: center; padding: 20px; background: #fff3cd; border-radius: 10px; border: 2px solid #ffc107;"
+            >
+              <h3 style="margin-top: 0;">⚠️ QR Code não disponível</h3>
+              <p style="margin-bottom: 15px;">
+                Use o botão abaixo para abrir diretamente na sua carteira
+                Stellar:
+              </p>
+              <a
+                href={cryptoResposta.stellar_uri}
+                target="_blank"
+                style="display: inline-block; padding: 12px 24px; background: #007bff; color: white; text-decoration: none; border-radius: 5px; font-weight: bold;"
+              >
+                🔗 Abrir na Carteira Stellar
+              </a>
+            </div>
+          {/if}
+
+          <div
+            class="payment-info"
+            style="margin: 20px 0; padding: 15px; background: #f8f9fa; border-radius: 8px;"
+          >
+            <h3>Informações do Pagamento</h3>
+            <p>
+              <strong>Valor:</strong>
+              {cryptoResposta.valor}
+              {cryptoResposta.currency}
+            </p>
+            <p>
+              <strong>Endereço:</strong>
+              <code>{cryptoResposta.recipient_address}</code>
+            </p>
+            <p>
+              <strong>Memo:</strong> <code>{cryptoResposta.memo}</code>
+            </p>
+            <p style="margin-top: 10px; font-size: 0.9em; color: #666;">
+              ⚠️ Se não usar o QR code, envie manualmente para o endereço acima
+              com o memo especificado.
+            </p>
+          </div>
+
+          <h3>Confirmação automática (hash conhecido)</h3>
+          <p>
+            Após pagar na testnet, copie o <strong>hash</strong> da transação
+            Stellar e informe abaixo para chamar
+            <code>/api/confirm-donation</code>.
+          </p>
+          <label>
+            Hash da transação Stellar
+            <input bind:value={cryptoHash} />
+          </label>
+          <button
+            on:click={confirmarCriptoPorHash}
+            disabled={carregandoConfirmacaoCripto}
+          >
+            {carregandoConfirmacaoCripto
+              ? "Confirmando..."
+              : "Confirmar via /api/confirm-donation"}
+          </button>
+        {/if}
+
+        <h3>Verificação Manual</h3>
+        <p>
+          Use este botão se você fez uma doação mas a página foi fechada antes
+          da confirmação.
+        </p>
+        <button
+          on:click={verificarCriptoPorMemo}
           disabled={carregandoConfirmacaoCripto}
         >
           {carregandoConfirmacaoCripto
-            ? "Confirmando..."
-            : "Confirmar via /api/confirm-donation"}
+            ? "Verificando..."
+            : "Confirmar Doação via Memo"}
         </button>
-      {/if}
 
-      <h3>Verificação Manual</h3>
-      <p>
-        Use este botão se você fez uma doação mas a página foi fechada antes da confirmação.
-      </p>
-      <button
-        on:click={verificarCriptoPorMemo}
-        disabled={carregandoConfirmacaoCripto}
-      >
-        {carregandoConfirmacaoCripto
-          ? "Verificando..."
-          : "Confirmar Doação via Memo"}
-      </button>
-
-      {#if cryptoConfirmacao}
-        <h3>Resposta confirmação cripto</h3>
-        <pre>{JSON.stringify(cryptoConfirmacao, null, 2)}</pre>
-      {/if}
-    </section>
+        {#if cryptoConfirmacao}
+          <h3>Resposta confirmação cripto</h3>
+          <pre>{JSON.stringify(cryptoConfirmacao, null, 2)}</pre>
+        {/if}
+      </section>
+    {/if}
   {/if}
 </main>
 
