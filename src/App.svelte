@@ -6,13 +6,21 @@
    * Página mock em Svelte para testar os fluxos de pagamento
    * Backend: VERCEL (definir VITE_API_URL no .env do frontend)
    *
-   * Exemplo .env.local no seu projeto Svelte:
-   * VITE_API_URL=https://seu-backend.vercel.app
+   * Conforme API_DOCUMENTATION_FRONTEND.md:
+   * - Produção: https://financiamentosolsticio.vercel.app
+   * - Desenvolvimento: http://localhost:3000
    *
    * O cid (ID da campanha) deve vir da URL: ?cid=1
    */
 
-  const API_URL = "https://financiamentosolsticio.vercel.app";
+  const API_URL =
+    import.meta.env.VITE_API_URL || "https://financiamentosolsticio.vercel.app";
+
+  // Headers obrigatórios em todas as requisições (documentação da API)
+  const JSON_HEADERS = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
 
   type TipoPagamento = "PIX" | "CREDITO" | "DEBITO" | "CRIPTO";
 
@@ -21,11 +29,13 @@
   // Estado comum
   // Lê cid da URL (?cid=1)
   let cid = "campanha-01"; // Valor padrão
-  let valor = 50.0;
+  let valor = 50.0; // número usado na validação e no payload
+  let valorTexto = "50,00"; // exibição formatada (pt-BR: 1.234,56)
   let doacaoAnonima = true;
   let nomeDoador = "";
   let whatsappDoador = "";
   let erroBackend = false;
+  let erroMensagem = "";
 
   // Lê cid da URL ao montar o componente
   onMount(() => {
@@ -47,6 +57,7 @@
         popup3DS.close();
         popup3DS = null;
       }
+      pararPollingPix();
     };
   });
 
@@ -55,6 +66,11 @@
   let pixTxidConsulta = "";
   let pixStatusConsulta: any = null;
   let carregandoPix = false;
+  let verificandoPix = false;
+  let intervaloPollingPix: number | null = null;
+  let tentativasPollingPix = 0;
+  let pixMensagem: { tipo: "sucesso" | "erro" | "info"; texto: string } | null =
+    null;
 
   // Cartão
   let cartaoNumero = "";
@@ -248,39 +264,249 @@
     return null;
   }
 
-  async function gerarPagamento(tipo: TipoPagamento) {
-    try {
-      if (tipo === "PIX") {
-        carregandoPix = true;
-      } else if (tipo === "CRIPTO") {
-        carregandoCripto = true;
-      } else {
-        carregandoCartao = true;
-      }
+  // ===== Validações conforme documentação da API =====
+  const VALOR_MINIMO = 0.01; // R$ 0,01
+  const VALOR_MAXIMO = 100000; // R$ 100.000,00
+  const USDC_ISSUER =
+    "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 
+  // Valor: R$ 0,01 a R$ 100.000,00 (opcional para CRIPTO)
+  function validarValor(tipo: TipoPagamento): boolean {
+    const informado =
+      typeof valor === "number" && !Number.isNaN(valor) && valor > 0;
+
+    if (tipo === "CRIPTO" && !informado) {
+      return true; // opcional: será obtido da blockchain
+    }
+
+    if (!informado) {
+      erroMensagem = "Informe um valor válido para a doação.";
+      return false;
+    }
+
+    if (valor < VALOR_MINIMO || valor > VALOR_MAXIMO) {
+      erroMensagem =
+        "Valor inválido: informe um valor entre R$ 0,01 e R$ 100.000,00.";
+      return false;
+    }
+
+    return true;
+  }
+
+  // Doador: nome até 255 caracteres (letras, números e espaços) e
+  // WhatsApp com 10-15 dígitos numéricos quando não anônimo
+  function validarDoador(): boolean {
+    if (doacaoAnonima) return true;
+
+    const nome = nomeDoador.trim();
+    const whatsapp = whatsappDoador.replace(/\D/g, "");
+
+    if (!nome || !whatsapp) {
+      erroMensagem = "Para doação identificada, preencha nome e WhatsApp.";
+      return false;
+    }
+
+    if (nome.length > 255 || !/^[\p{L}\p{N} ]+$/u.test(nome)) {
+      erroMensagem =
+        "Nome inválido: use até 255 caracteres, apenas letras, números e espaços.";
+      return false;
+    }
+
+    if (whatsapp.length < 10 || whatsapp.length > 15) {
+      erroMensagem = "WhatsApp inválido: informe de 10 a 15 dígitos numéricos.";
+      return false;
+    }
+
+    return true;
+  }
+
+  // Campanha ID: até 50 caracteres alfanuméricos, hífens e underscores
+  function validarCid(): boolean {
+    if (!cid || !/^[A-Za-z0-9_-]{1,50}$/.test(cid)) {
+      erroMensagem =
+        "ID da campanha (cid) inválido: até 50 caracteres alfanuméricos, hífens ou underscores.";
+      return false;
+    }
+    return true;
+  }
+
+  // qrCodeImage pode vir como data URI completo (data:image/png;base64,...)
+  // ou apenas o conteúdo base64 — normaliza para não duplicar o prefixo
+  function qrSrc(imagem: string): string {
+    if (!imagem) return "";
+    return imagem.startsWith("data:")
+      ? imagem
+      : `data:image/png;base64,${imagem}`;
+  }
+
+  // Formata datas ISO vindas da API (criadoEm / atualizadoEm / created_at)
+  function formatarData(iso: string): string {
+    if (!iso) return "";
+    try {
+      return new Date(iso).toLocaleString("pt-BR");
+    } catch {
+      return iso;
+    }
+  }
+
+  // ===== Entrada de dinheiro (moeda pt-BR) =====
+  // valorTexto é apenas a exibição; `valor` (número) alimenta validação e payload
+
+  // Número -> texto: 1234.5 -> "1.234,50"
+  function formatarMoeda(n: number): string {
+    if (!Number.isFinite(n)) return "";
+    const [inteiro, decimal] = Math.abs(n).toFixed(2).split(".");
+    const agrupado = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return `${n < 0 ? "-" : ""}${agrupado},${decimal}`;
+  }
+
+  // Texto digitado -> texto formatado, preservando vírgula decimal pendente
+  // ("50," continua "50," para o usuário seguir digitando os centavos)
+  function formatarTextoMoeda(texto: string): string {
+    const limpo = texto.replace(/[^\d.,]/g, "");
+    if (!limpo) return "";
+
+    const idxVirg = limpo.lastIndexOf(",");
+    const idxPonto = limpo.lastIndexOf(".");
+
+    let inteiro = "";
+    let decimal: string | null = null;
+    let separadorPendente = false;
+
+    if (idxVirg > idxPonto) {
+      // vírgula é o separador decimal (pt-BR): "1.234,56"
+      inteiro = limpo.slice(0, idxVirg).replace(/\D/g, "");
+      const resto = limpo.slice(idxVirg + 1).replace(/\D/g, "");
+      decimal = resto.slice(0, 2);
+      separadorPendente = resto.length === 0;
+    } else if (idxPonto >= 0) {
+      const resto = limpo.slice(idxPonto + 1).replace(/\D/g, "");
+      if (resto.length <= 2) {
+        // ponto digitado como decimal: "1234.56"
+        inteiro = limpo.slice(0, idxPonto).replace(/\D/g, "");
+        decimal = resto.slice(0, 2);
+        separadorPendente = resto.length === 0;
+      } else {
+        // ponto é separador de milhar ("1.234" ou "1.2345" ao continuar digitando)
+        inteiro = limpo.replace(/\D/g, "");
+      }
+    } else {
+      inteiro = limpo.replace(/\D/g, "");
+    }
+
+    const agrupado = inteiro.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    if (decimal === null) return agrupado;
+    if (separadorPendente) return `${agrupado},`;
+    return `${agrupado},${decimal}`;
+  }
+
+  // Texto -> número: "1.234,56" -> 1234.56 (vazio -> NaN)
+  function interpretarMoeda(texto: string): number {
+    const limpo = texto.replace(/[^\d.,]/g, "");
+    if (!limpo) return NaN;
+
+    const idxVirg = limpo.lastIndexOf(",");
+    const idxPonto = limpo.lastIndexOf(".");
+
+    if (idxVirg > idxPonto) {
+      const inteiro = limpo.slice(0, idxVirg).replace(/\D/g, "");
+      const decimal = limpo
+        .slice(idxVirg + 1)
+        .replace(/\D/g, "")
+        .slice(0, 2);
+      const base = inteiro ? parseInt(inteiro, 10) : 0;
+      const centavos = decimal ? parseInt(decimal.padEnd(2, "0"), 10) : 0;
+      return Math.round(base * 100 + centavos) / 100;
+    }
+
+    if (idxPonto >= 0) {
+      const resto = limpo.slice(idxPonto + 1).replace(/\D/g, "");
+      if (resto.length <= 2) {
+        const inteiro = limpo.slice(0, idxPonto).replace(/\D/g, "");
+        const base = inteiro ? parseInt(inteiro, 10) : 0;
+        const centavos = resto ? parseInt(resto.padEnd(2, "0"), 10) : 0;
+        return Math.round(base * 100 + centavos) / 100;
+      }
+      // separador de milhar
+      return parseInt(limpo.replace(/\D/g, ""), 10);
+    }
+
+    return parseInt(limpo, 10);
+  }
+
+  // Recoloca o cursor após a N-ésima cifra depois de reformatar
+  function posicaoCursor(texto: string, totalDigitos: number): number {
+    if (totalDigitos <= 0) return 0;
+    let cont = 0;
+    for (let i = 0; i < texto.length; i++) {
+      if (texto[i] >= "0" && texto[i] <= "9") {
+        cont++;
+        if (cont === totalDigitos) {
+          // separadores pendentes no fim ("50,") ficam antes do cursor
+          const resto = texto.slice(i + 1);
+          if (/^[.,]*$/.test(resto)) return texto.length;
+          return i + 1;
+        }
+      }
+    }
+    return texto.length;
+  }
+
+  function onValorInput(e: Event) {
+    const el = e.currentTarget as HTMLInputElement;
+    const digitosAntes = el.value
+      .slice(0, el.selectionStart ?? 0)
+      .replace(/\D/g, "").length;
+
+    const formatado = formatarTextoMoeda(el.value);
+    el.value = formatado;
+    valorTexto = formatado;
+    valor = interpretarMoeda(formatado);
+
+    const pos = posicaoCursor(formatado, digitosAntes);
+    el.setSelectionRange(pos, pos);
+  }
+
+  function onValorBlur(e: Event) {
+    const el = e.currentTarget as HTMLInputElement;
+    const n = interpretarMoeda(el.value);
+    const normalizado = formatarMoeda(n); // NaN -> ""
+    el.value = normalizado;
+    valorTexto = normalizado;
+    valor = n;
+  }
+
+  async function gerarPagamento(tipo: TipoPagamento) {
+    // Valida antes de enviar (o backend também valida, mas evitamos chamadas inúteis)
+    erroMensagem = "";
+    if (!validarCid() || !validarValor(tipo) || !validarDoador()) {
+      return;
+    }
+
+    if (tipo === "PIX") {
+      carregandoPix = true;
+      pararPollingPix();
+      pixMensagem = null;
+      pixStatusConsulta = null;
+    } else if (tipo === "CRIPTO") {
+      carregandoCripto = true;
+    } else {
+      carregandoCartao = true;
+    }
+
+    try {
       const body: any = {
         tipo_pagamento: tipo,
         valor,
         cid,
       };
 
-      // Adiciona dados do doador apenas se não for anônimo
+      // Dados do doador (anonimo sempre presente quando informado)
       if (!doacaoAnonima) {
-        if (!nomeDoador || !whatsappDoador) {
-          alert("Para doação identificada, preencha nome e WhatsApp.");
-          if (tipo === "PIX") {
-            carregandoPix = false;
-          } else if (tipo === "CRIPTO") {
-            carregandoCripto = false;
-          } else {
-            carregandoCartao = false;
-          }
-          return;
-        }
         body.doador = {
           anonimo: false,
-          nome: nomeDoador,
-          whatsapp: whatsappDoador,
+          nome: nomeDoador.trim(),
+          whatsapp: whatsappDoador.replace(/\D/g, ""),
         };
       } else {
         body.doador = {
@@ -289,14 +515,13 @@
       }
 
       if (tipo === "CREDITO" || tipo === "DEBITO") {
-        // Valida dados do cartão
+        // Envia dados do cartão - backend faz tokenização e 3DS automaticamente
+        body.tipo_pagamento = cartaoTipo;
+
         if (!validarDadosCartao()) {
-          carregandoCartao = false;
           return;
         }
 
-        // Envia dados do cartão - backend faz tokenização e 3DS automaticamente
-        body.tipo_pagamento = cartaoTipo;
         body.cartao = {
           cardNumber: cartaoNumero.replace(/\s/g, ""),
           cardholderName: cartaoNome,
@@ -304,39 +529,74 @@
           expirationYear: cartaoAno,
           securityCode: cartaoCVV,
           email: cartaoEmail,
-          bandeira: cartaoBandeira,
           kind: cartaoTipo.toLowerCase(),
         };
+        // bandeira é opcional na API (visa | mastercard | elo) e o backend
+        // detecta automaticamente — envia apenas para as bandeiras suportadas
+        if (["visa", "mastercard", "elo"].includes(cartaoBandeira)) {
+          body.cartao.bandeira = cartaoBandeira;
+        }
+
         if (cartaoTipo === "CREDITO") {
-          body.parcelas = cartaoParcelas;
+          body.parcelas = Math.min(12, Math.max(1, cartaoParcelas));
         }
       }
 
       if (tipo === "CRIPTO") {
         body.currency = cryptoCurrency;
+        // valor é opcional para CRIPTO (obtido da blockchain se não informado)
+        if (typeof valor !== "number" || Number.isNaN(valor) || valor <= 0) {
+          delete body.valor;
+        }
       }
 
-      try {
-      } catch (error) {}
-
-      const res = await fetch(`${API_URL}/api/gerar-pagamento`, {
+      let res = await fetch(`${API_URL}/api/gerar-pagamento`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: JSON_HEADERS,
         body: JSON.stringify(body),
       });
 
-      const data = await res.json();
+      // 409 = TXID já existe: tenta novamente (backend gera novo TXID)
+      if (res.status === 409) {
+        res = await fetch(`${API_URL}/api/gerar-pagamento`, {
+          method: "POST",
+          headers: JSON_HEADERS,
+          body: JSON.stringify(body),
+        });
+      }
 
-      if (!res.ok || !data.success) {
+      let data: any = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok || !data?.success) {
         console.error("Erro ao gerar pagamento:", data);
-        erroBackend = true;
-        // alert(data.error || "Erro ao gerar pagamento");
+
+        if (res.status >= 500 || !data) {
+          // Backend indisponível (500/503 ou resposta inválida): fallback PIX
+          erroBackend = true;
+          erroMensagem =
+            "Não foi possível conectar ao servidor de pagamentos. Exibindo o PIX de fallback.";
+        } else if (res.status === 429) {
+          erroMensagem =
+            data.error ||
+            "Muitas tentativas. Por favor, tente novamente em alguns minutos.";
+        } else {
+          erroMensagem =
+            data.error ||
+            `Erro ao processar o pagamento (HTTP ${res.status}). Verifique os dados e tente novamente.`;
+        }
         return;
       }
 
       if (tipo === "PIX") {
         pixResposta = data;
         pixTxidConsulta = data.txid;
+        // Consulta status a cada 5s até CONFIRMADA (documentação da API)
+        iniciarPollingPix(data.txid);
       } else if (tipo === "CRIPTO") {
         cryptoResposta = data;
         // Debug: verifica se qr_code está presente
@@ -378,14 +638,107 @@
         }
       }
     } catch (e) {
-      console.log("pixerro");
-      console.error(e);
+      console.error("Erro de rede ao chamar backend:", e);
       erroBackend = true;
-      // alert("Erro de rede ao chamar backend");
+      erroMensagem =
+        "Não foi possível conectar ao servidor de pagamentos. Exibindo o PIX de fallback.";
     } finally {
       carregandoPix = false;
       carregandoCripto = false;
       carregandoCartao = false;
+    }
+  }
+
+  // ===== Polling de status do PIX =====
+  // Documentação: consultar /api/cobranca/txid/:txid a cada 5-10 segundos
+  // até o status mudar para CONFIRMADA (máx. 60 tentativas = 5 minutos)
+  function pararPollingPix() {
+    if (intervaloPollingPix) {
+      clearInterval(intervaloPollingPix);
+      intervaloPollingPix = null;
+    }
+    tentativasPollingPix = 0;
+  }
+
+  // Consulta única de status; retorna o status final ou null se ainda aguardando
+  async function consultarPixStatus(txid: string): Promise<string | null> {
+    try {
+      const res = await fetch(`${API_URL}/api/cobranca/txid/${txid}`, {
+        headers: { Accept: "application/json" },
+      });
+      const data = await res.json();
+
+      if (res.ok && data) {
+        console.log("📊 Status da cobrança PIX:", data.status);
+        pixStatusConsulta = data;
+        if (pixResposta && pixResposta.txid === txid) {
+          pixResposta.status = data.status;
+        }
+
+        if (data.status === "CONFIRMADA") {
+          pixMensagem = {
+            tipo: "sucesso",
+            texto: "✅ Pagamento confirmado com sucesso!",
+          };
+          return data.status;
+        }
+        if (data.status === "NEGADA") {
+          pixMensagem = {
+            tipo: "erro",
+            texto: "❌ Pagamento negado. Tente novamente.",
+          };
+          return data.status;
+        }
+        if (data.status === "CANCELADA") {
+          pixMensagem = { tipo: "info", texto: "Cobrança cancelada." };
+          return data.status;
+        }
+      }
+    } catch (e) {
+      console.error("Erro ao consultar status do PIX:", e);
+    }
+    return null;
+  }
+
+  function iniciarPollingPix(txid: string) {
+    pararPollingPix();
+
+    const MAX_TENTATIVAS = 60; // 60 x 5s = 5 minutos
+    const INTERVALO = 5000; // 5 segundos
+
+    intervaloPollingPix = window.setInterval(async () => {
+      tentativasPollingPix++;
+
+      const statusFinal = await consultarPixStatus(txid);
+      if (statusFinal) {
+        pararPollingPix();
+        return;
+      }
+
+      if (tentativasPollingPix >= MAX_TENTATIVAS) {
+        pararPollingPix();
+        pixMensagem = {
+          tipo: "info",
+          texto: "⏳ Tempo de espera expirado. Verifique o pagamento manualmente.",
+        };
+      }
+    }, INTERVALO);
+  }
+
+  // Botão "Verificar status agora" (fallback manual)
+  async function verificarPixAgora() {
+    if (!pixTxidConsulta || verificandoPix) return;
+    verificandoPix = true;
+    try {
+      const statusFinal = await consultarPixStatus(pixTxidConsulta);
+      if (!statusFinal) {
+        pixMensagem = {
+          tipo: "info",
+          texto: "⏳ Ainda aguardando o pagamento. Tente novamente em alguns segundos.",
+        };
+      }
+    } finally {
+      verificandoPix = false;
     }
   }
 
@@ -432,6 +785,14 @@
         consultarStatusTransacao(txid);
       }
     }, 1000);
+
+    // Timeout de segurança (5 minutos) — evita pop-ups abertos indefinidamente
+    window.setTimeout(() => {
+      if (popup3DS && !popup3DS.closed) {
+        console.warn("⏱️ Tempo de autenticação 3DS expirado. Fechando pop-up.");
+        popup3DS.close();
+      }
+    }, 300000);
   }
 
   // Consulta status da transação após autenticação 3DS
@@ -444,18 +805,20 @@
     console.log(`🔍 Consultando status da transação: ${txid}`);
 
     try {
-      // Tenta consultar algumas vezes (o callback pode demorar alguns segundos)
-      // Reduzido para 5 tentativas com intervalo de 2s = máximo 10 segundos de polling
-      // Isso é suficiente porque o callback 3DS geralmente processa em 1-3 segundos
+      // Documentação: aguarda 2 segundos para o callback processar e,
+      // em seguida, consulta a cada 5 segundos (máx. 30 tentativas = 2,5 min)
       let tentativas = 0;
-      const maxTentativas = 5; // Reduzido de 10 para 5 (máximo 10 segundos de polling)
-      const intervaloConsulta = 2000; // 2 segundos
+      const maxTentativas = 30;
+      const intervaloConsulta = 5000;
+      const aposFechamentoPopUp = 2000;
 
       const consultar = async () => {
         tentativas++;
         console.log(`   Tentativa ${tentativas}/${maxTentativas}`);
 
-        const res = await fetch(`${API_URL}/api/cobranca/txid/${txid}`);
+        const res = await fetch(`${API_URL}/api/cobranca/txid/${txid}`, {
+          headers: { Accept: "application/json" },
+        });
         const data = await res.json();
 
         if (res.ok && data) {
@@ -468,15 +831,21 @@
               data.autorizacao || cartaoResposta.autorizacao;
           }
 
-          // Se foi confirmada ou negada, para de verificar
-          if (data.status === "CONFIRMADA" || data.status === "NEGADA") {
+          // Se foi finalizada, para de verificar
+          if (
+            data.status === "CONFIRMADA" ||
+            data.status === "NEGADA" ||
+            data.status === "CANCELADA"
+          ) {
             verificandoStatus3DS = false;
             console.log("✅ Transação finalizada:", data.status);
 
             if (data.status === "CONFIRMADA") {
               alert("✅ Pagamento confirmado com sucesso!");
-            } else {
+            } else if (data.status === "NEGADA") {
               alert("❌ Pagamento negado. Verifique os dados do cartão.");
+            } else {
+              alert("ℹ️ Transação cancelada.");
             }
             return;
           }
@@ -496,8 +865,8 @@
         }
       };
 
-      // Inicia primeira consulta após 2 segundos
-      setTimeout(consultar, intervaloConsulta);
+      // Inicia primeira consulta 2 segundos após o fechamento do pop-up
+      setTimeout(consultar, aposFechamentoPopUp);
     } catch (e) {
       console.error("Erro ao consultar status da transação:", e);
       verificandoStatus3DS = false;
@@ -513,6 +882,7 @@
       carregandoPix = true;
       const res = await fetch(
         `${API_URL}/api/cobranca/txid/${pixTxidConsulta}`,
+        { headers: { Accept: "application/json" } },
       );
       const data = await res.json();
       if (!res.ok) {
@@ -538,7 +908,7 @@
       const txid = cryptoResposta?.txid || undefined;
       const res = await fetch(`${API_URL}/api/confirm-donation`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: JSON_HEADERS,
         body: JSON.stringify({ hash: cryptoHash, txid }),
       });
       const data = await res.json();
@@ -558,20 +928,26 @@
   }
 
   async function verificarCriptoPorMemo() {
+    // Usa o memo da resposta atual ou, se a página foi recarregada, o localStorage
     const pending = localStorage.getItem("pending_stellar_payment");
-    if (!pending) {
+    const salvo = pending ? JSON.parse(pending) : null;
+    const memo =
+      cryptoResposta?.memo ||
+      cryptoResposta?.txid ||
+      salvo?.memo ||
+      salvo?.txid;
+
+    if (!memo) {
       alert(
-        "Nenhum pagamento cripto pendente encontrado no localStorage.\n\nSe você já fez um pagamento, ele pode ter sido confirmado automaticamente ou o localStorage foi limpo.\n\nVocê pode tentar verificar usando o hash da transação Stellar no campo acima.",
+        "Nenhum pagamento cripto pendente encontrado.\n\nSe você já fez um pagamento, ele pode ter sido confirmado automaticamente ou o localStorage foi limpo.\n\nVocê pode tentar verificar usando o hash da transação Stellar no campo acima.",
       );
       return;
     }
-    const payment = JSON.parse(pending);
-    const memo = payment.memo || payment.txid;
     try {
       carregandoConfirmacaoCripto = true;
       const res = await fetch(`${API_URL}/api/check-payment-by-memo`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: JSON_HEADERS,
         body: JSON.stringify({ memo }),
       });
       const data = await res.json();
@@ -593,13 +969,28 @@
 
 <main class="page">
   <header class="header">
-    <img class="headerbanner" src="https://solsticiodosom.com/logo.png" />
-    <h1>Financiamento Coletivo</h1>
+    <!-- <img class="headerbanner" src="https://solsticiodosom.com/logo.png" /> -->
+    <h1>Financiamento Coletivo - Solstício do Som 33</h1>
   </header>
 
   {#if erroBackend}
+    {#if erroMensagem}
+      <div class="erro" role="alert">{erroMensagem}</div>
+    {/if}
+    <button
+      class="btn-retry"
+      on:click={() => {
+        erroBackend = false;
+        erroMensagem = "";
+      }}
+    >
+      Tentar novamente
+    </button>
     <Pixcopy></Pixcopy>
   {:else}
+    {#if erroMensagem}
+      <div class="erro" role="alert">{erroMensagem}</div>
+    {/if}
     <section class="tabs">
       <button class:selected={aba === "pix"} on:click={() => (aba = "pix")}>
         <span class="tab-icon">💳</span> PIX
@@ -620,24 +1011,31 @@
 
     <section class="common">
       <label>
-        <span class="label-text"
-          >Valor {aba === "cripto"
-            ? cryptoCurrency === "USDC"
-              ? "(USDC)"
-              : "(XLM)"
-            : "(R$)"}</span
-        >
-        <input
-          type="number"
-          step="0.01"
-          min="0.01"
-          bind:value={valor}
-          placeholder={aba === "cripto"
-            ? cryptoCurrency === "USDC"
-              ? "50.00"
-              : "100.00"
-            : "50.00"}
-        />
+        <span class="label-text">Valor</span>
+        <div class="money-field">
+          <span class="money-prefix">
+            {aba === "cripto" ? cryptoCurrency : "R$"}
+          </span>
+          <input
+            type="text"
+            inputmode="decimal"
+            class="money-input"
+            bind:value={valorTexto}
+            on:input={onValorInput}
+            on:blur={onValorBlur}
+            placeholder={aba === "cripto"
+              ? cryptoCurrency === "USDC"
+                ? "50,00"
+                : "100,00"
+              : "50,00"}
+          />
+        </div>
+        {#if aba === "cripto"}
+          <small>
+            Opcional para cripto: se não informado, o valor será obtido da
+            blockchain quando o pagamento for confirmado.
+          </small>
+        {/if}
       </label>
 
       <div class="doador-section">
@@ -719,7 +1117,7 @@
                 etc.) para pagar automaticamente
               </p>
               <img
-                src={`data:image/png;base64,${pixResposta.qrCodeImage}`}
+                src={qrSrc(pixResposta.qrCodeImage)}
                 alt="QR Code PIX"
                 style="max-width: 400px; width: 100%; border: 3px solid #007bff; border-radius: 8px; padding: 15px; background: white; box-shadow: 0 2px 10px rgba(0,0,0,0.1);"
               />
@@ -802,14 +1200,20 @@
             <p>
               <strong>TXID:</strong> <code>{pixResposta.txid}</code>
             </p>
+            {#if pixResposta.rede_tid}
+              <p>
+                <strong>TID (e-Rede):</strong>
+                <code>{pixResposta.rede_tid}</code>
+              </p>
+            {/if}
+            <p>
+              <strong>Tipo:</strong>
+              {pixResposta.tipo_pagamento}
+            </p>
             <p>
               <strong>Valor:</strong> R$ {pixResposta.valor
                 ? pixResposta.valor.toFixed(2)
                 : "0.00"}
-            </p>
-            <p>
-              <strong>Status:</strong>
-              {pixResposta.status || "AGUARDANDO"}
             </p>
             {#if pixResposta.expiracao}
               <p style="margin-top: 10px; font-size: 0.9em; color: #666;">
@@ -821,21 +1225,69 @@
             {/if}
           </div>
 
-          <h3>Consulta por TXID</h3>
+          {@const stPix = pixResposta.status || "AGUARDANDO"}
+          {@const stPixClass =
+            stPix === "CONFIRMADA"
+              ? "ok"
+              : stPix === "NEGADA"
+                ? "bad"
+                : stPix === "CANCELADA"
+                  ? "muted"
+                  : "wait"}
+          <div class="status-box">
+            <h3>Status do Pagamento</h3>
+            <p>
+              <strong>Status:</strong>
+              <span class="pill {stPixClass}">{stPix}</span>
+            </p>
+            {#if pixStatusConsulta && pixStatusConsulta.txid === pixResposta.txid}
+              {#if pixStatusConsulta.campanhaId}
+                <p class="polling-info">
+                  <strong>Campanha:</strong>
+                  {pixStatusConsulta.campanhaId}
+                </p>
+              {/if}
+              {#if pixStatusConsulta.criadoEm}
+                <p class="polling-info">
+                  <strong>Criado em:</strong>
+                  {formatarData(pixStatusConsulta.criadoEm)}
+                </p>
+              {/if}
+              {#if pixStatusConsulta.atualizadoEm}
+                <p class="polling-info">
+                  <strong>Atualizado em:</strong>
+                  {formatarData(pixStatusConsulta.atualizadoEm)}
+                </p>
+              {/if}
+            {/if}
+            {#if intervaloPollingPix !== null}
+              <p class="polling-info">
+                ⏳ Verificando o status automaticamente a cada 5 segundos
+                (tentativa {tentativasPollingPix}/60)...
+              </p>
+            {/if}
+            {#if pixMensagem}
+              <p class="msg {pixMensagem.tipo}">{pixMensagem.texto}</p>
+            {/if}
+            <button
+              class="btn-verificar"
+              on:click={verificarPixAgora}
+              disabled={verificandoPix}
+            >
+              {verificandoPix ? "Verificando..." : "Verificar status agora"}
+            </button>
+          </div>
+
+          <!-- <h3>Consulta por TXID</h3>
           <label>
             TXID
             <input bind:value={pixTxidConsulta} />
-          </label>
-          <button on:click={consultarPixPorTxid} disabled={carregandoPix}>
+          </label> -->
+          <!-- <button on:click={consultarPixPorTxid} disabled={carregandoPix}>
             {carregandoPix
               ? "Consultando..."
               : "Consultar /api/cobranca/txid/:txid"}
-          </button>
-
-          {#if pixStatusConsulta}
-            <h4>Resposta consulta</h4>
-            <pre>{JSON.stringify(pixStatusConsulta, null, 2)}</pre>
-          {/if}
+          </button> -->
         {/if}
       </section>
     {:else if aba === "cartao"}
@@ -1679,6 +2131,12 @@
           </label>
         {/if}
 
+        <p class="aviso-3ds">
+          🔒 Se a transação exigir autenticação, um pop-up da e-Rede será
+          aberto automaticamente. Conclua a autenticação nele e mantenha esta
+          página aberta até a confirmação.
+        </p>
+
         <button
           on:click={() => gerarPagamento(cartaoTipo)}
           disabled={carregandoCartao}
@@ -1755,11 +2213,33 @@
                   {cartaoResposta.status}
                 </span>
               </p>
+              <p>
+                <strong>Tipo:</strong>
+                {cartaoResposta.tipo_pagamento}
+              </p>
+              {#if cartaoResposta.rede_tid}
+                <p>
+                  <strong>TID (e-Rede):</strong>
+                  <code>{cartaoResposta.rede_tid}</code>
+                </p>
+              {/if}
               {#if cartaoResposta.autorizacao}
                 <p>
                   <strong>Autorização:</strong>
                   {cartaoResposta.autorizacao.codigo || "N/A"} - {cartaoResposta
                     .autorizacao.status || "N/A"}
+                </p>
+                {#if cartaoResposta.autorizacao.bandeira}
+                  <p>
+                    <strong>Bandeira:</strong>
+                    {cartaoResposta.autorizacao.bandeira}
+                  </p>
+                {/if}
+              {/if}
+              {#if cartaoResposta.parcelas}
+                <p>
+                  <strong>Parcelas:</strong>
+                  {cartaoResposta.parcelas}x
                 </p>
               {/if}
               {#if cartaoResposta.txid}
@@ -1820,6 +2300,26 @@
                 2,
               )}</pre>
           </details>
+
+          {#if cryptoResposta.currency === "USDC"}
+            <div class="aviso-trustline" role="alert">
+              <strong>⚠️ Importante - Trustline USDC:</strong>
+              <p>
+                Para enviar USDC, sua carteira Stellar precisa ter a
+                <strong>trustline configurada</strong> para USDC. Se você ainda
+                não configurou, adicione o ativo USDC na sua carteira antes de
+                enviar o pagamento — sem a trustline, a transação falhará.
+              </p>
+              <p>
+                <strong>Issuer:</strong>
+                <code>{USDC_ISSUER}</code>
+              </p>
+              <p>
+                💡 XLM não requer trustline (alternativa mais simples para
+                usuários iniciantes).
+              </p>
+            </div>
+          {/if}
 
           {#if cryptoResposta.qr_code_address && cryptoResposta.qr_code_memo}
             <div
@@ -1902,6 +2402,27 @@
                   6. Complete o pagamento
                 </p>
               </div>
+
+              {#if cryptoResposta.stellar_uri}
+                <div style="margin-top: 20px;">
+                  <a
+                    href={cryptoResposta.stellar_uri}
+                    target="_blank"
+                    style="display: inline-block; padding: 12px 24px; background: #007bff; color: white; text-decoration: none; border-radius: 5px; font-weight: bold;"
+                  >
+                    🔗 Abrir na Carteira Stellar
+                  </a>
+                  <p style="font-size: 0.85em; color: #666; margin-top: 10px;">
+                    💡 Abre o pagamento automaticamente no Freighter, Lobstr ou
+                    outra carteira Stellar instalada.
+                  </p>
+                  <code
+                    style="display: block; background: #f5f5f5; padding: 8px; border-radius: 4px; font-size: 0.8em; word-break: break-all; margin-top: 5px;"
+                  >
+                    {cryptoResposta.stellar_uri}
+                  </code>
+                </div>
+              {/if}
             </div>
           {:else if cryptoResposta.qr_code && cryptoResposta.qr_code.length > 0}
             <div
@@ -1991,6 +2512,17 @@
           >
             <h3>Informações do Pagamento</h3>
             <p>
+              <strong>TXID:</strong> <code>{cryptoResposta.txid}</code>
+            </p>
+            <p>
+              <strong>Tipo:</strong>
+              {cryptoResposta.tipo_pagamento}
+            </p>
+            <p>
+              <strong>Status:</strong>
+              {cryptoResposta.status || "AGUARDANDO"}
+            </p>
+            <p>
               <strong>Valor:</strong>
               {cryptoResposta.valor}
               {cryptoResposta.currency}
@@ -2002,6 +2534,24 @@
             <p>
               <strong>Memo:</strong> <code>{cryptoResposta.memo}</code>
             </p>
+            {#if cryptoResposta.network}
+              <p>
+                <strong>Rede:</strong>
+                {cryptoResposta.network}
+              </p>
+            {/if}
+            {#if cryptoResposta.horizon_url}
+              <p>
+                <strong>Horizon:</strong>
+                <code>{cryptoResposta.horizon_url}</code>
+              </p>
+            {/if}
+            {#if cryptoResposta.stellar_uri_alt}
+              <p>
+                <strong>URI alternativo:</strong>
+                <code>{cryptoResposta.stellar_uri_alt}</code>
+              </p>
+            {/if}
             <p style="margin-top: 10px; font-size: 0.9em; color: #666;">
               ⚠️ Se não usar o QR code, envie manualmente para o endereço acima
               com o memo especificado.
@@ -2031,7 +2581,8 @@
         <h3>Verificação Manual</h3>
         <p>
           Use este botão se você fez uma doação mas a página foi fechada antes
-          da confirmação.
+          da confirmação. O backend verifica o pagamento na blockchain pelo
+          memo.
         </p>
         <button
           on:click={verificarCriptoPorMemo}
@@ -2039,7 +2590,7 @@
         >
           {carregandoConfirmacaoCripto
             ? "Verificando..."
-            : "Confirmar Doação via Memo"}
+            : "Já paguei, verificar agora"}
         </button>
 
         {#if cryptoConfirmacao}
@@ -2052,395 +2603,639 @@
 </main>
 
 <style>
-  :global(body) {
-    margin: 0;
-    padding: 0;
-    background: #afff00;
-    background: linear-gradient(180deg, #afff00 67%, #fff);
-    min-height: 100vh;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-      "Helvetica Neue", Arial, sans-serif;
-  }
+    :global(body) {
+      margin: 0;
+      padding: 0;
+      background:#e1d7ce;
+      min-height: 100vh;
+      font-family: URW Gothic, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Helvetica Neue", Arial, sans-serif;
+    }
 
-  .page {
-    max-width: 1000px;
-    margin: 0 auto;
-    padding: 2rem 1rem;
-  }
-
-  .header {
-    text-align: center;
-    color: white;
-    margin-bottom: 2rem;
-  }
-
-  .header h1 {
-    margin: 0 0 0.5rem 0;
-    font-size: 2.5rem;
-    font-weight: 700;
-
-    color: black;
-    font-size: 2rem;
-    margin-top: 15px;
-  }
-
-  .subtitle {
-    margin: 0;
-    opacity: 0.9;
-    font-size: 1.1rem;
-  }
-
-  section {
-    margin-top: 1.5rem;
-    padding: 1.5rem;
-    border-radius: 12px;
-    background: white;
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-  }
-
-  section h2 {
-    margin: 0 0 1rem 0;
-    color: #1f2937;
-    font-size: 1.5rem;
-    font-weight: 600;
-  }
-
-  section h3 {
-    margin: 1.5rem 0 0.75rem 0;
-    color: #374151;
-    font-size: 1.25rem;
-    font-weight: 600;
-  }
-
-  section h4 {
-    margin: 1rem 0 0.5rem 0;
-    color: #4b5563;
-    font-size: 1rem;
-    font-weight: 600;
-  }
-
-  /* Element | http://localhost:5173/ */
-
-  .headerbanner {
-    max-width: 90%;
-  }
-
-  .cartoes-teste summary {
-    color: black;
-  }
-  .tabs {
-    display: flex;
-    gap: 0.75rem;
-    margin-bottom: 1.5rem;
-    background: white;
-    padding: 0.5rem;
-    border-radius: 12px;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-  }
-
-  .tabs button {
-    flex: 1;
-    padding: 0.75rem 1.5rem;
-    border-radius: 8px;
-    border: 2px solid transparent;
-    background: #f3f4f6;
-    color: #6b7280;
-    cursor: pointer;
-    font-weight: 500;
-    font-size: 0.95rem;
-    transition: all 0.2s;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-  }
-
-  .tabs button:hover {
-    background: #e5e7eb;
-    color: #374151;
-  }
-
-  .tabs button.selected {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    border-color: transparent;
-    box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
-  }
-
-  .tab-icon {
-    font-size: 1.2rem;
-  }
-
-  label {
-    display: block;
-    margin-bottom: 0.75rem;
-  }
-
-  .label-text {
-    display: block;
-    margin-bottom: 0.5rem;
-    color: #374151;
-    font-weight: 500;
-    font-size: 0.9rem;
-  }
-
-  input[type="text"],
-  input[type="number"],
-  input[type="email"],
-  select {
-    width: 100%;
-    padding: 0.75rem;
-    margin-top: 0.25rem;
-    border-radius: 8px;
-    border: 2px solid #e5e7eb;
-    font-size: 1rem;
-    transition:
-      border-color 0.2s,
-      box-shadow 0.2s;
-    background: white;
-    color: #1f2937;
-    box-sizing: border-box;
-  }
-
-  input:focus,
-  select:focus {
-    outline: none;
-    border-color: #667eea;
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
-  }
-
-  .doador-section {
-    margin-top: 1.5rem;
-    padding-top: 1.5rem;
-    border-top: 2px solid #e5e7eb;
-  }
-
-  .doador-section h3 {
-    margin: 0 0 1rem 0;
-    color: #1f2937;
-    font-size: 1.1rem;
-  }
-
-  .radio-group {
-    display: flex;
-    gap: 1rem;
-    margin-bottom: 1rem;
-  }
-
-  .radio-option {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 1rem;
-    border: 2px solid #e5e7eb;
-    border-radius: 8px;
-    cursor: pointer;
-    transition: all 0.2s;
-    background: white;
-  }
-
-  .radio-option:hover {
-    border-color: #667eea;
-    background: #f9fafb;
-  }
-
-  .radio-option input[type="radio"] {
-    width: auto;
-    margin: 0;
-    cursor: pointer;
-  }
-
-  .radio-option input[type="radio"]:checked + .radio-label {
-    color: #667eea;
-  }
-
-  .radio-label {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-
-  .radio-label strong {
-    color: #1f2937;
-    font-size: 1rem;
-  }
-
-  .radio-label small {
-    color: #6b7280;
-    font-size: 0.85rem;
-  }
-
-  .doador-fields {
-    margin-top: 1rem;
-    padding: 1rem;
-    background: #f9fafb;
-    border-radius: 8px;
-    border: 2px dashed #e5e7eb;
-  }
-
-  button {
-    padding: 0.875rem 1.75rem;
-    border-radius: 8px;
-    border: none;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    cursor: pointer;
-    font-weight: 600;
-    font-size: 1rem;
-    transition: all 0.2s;
-    box-shadow: 0 2px 4px rgba(102, 126, 234, 0.3);
-  }
-
-  button:hover:not(:disabled) {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
-  }
-
-  button:active:not(:disabled) {
-    transform: translateY(0);
-  }
-
-  button:disabled {
-    opacity: 0.6;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  pre {
-    background: #1f2937;
-    color: #e5e7eb;
-    padding: 1rem;
-    border-radius: 8px;
-    font-size: 0.85rem;
-    overflow-x: auto;
-    line-height: 1.5;
-    margin-top: 0.75rem;
-  }
-
-  code {
-    background: #f3f4f6;
-    color: #dc2626;
-    padding: 0.2rem 0.4rem;
-    border-radius: 4px;
-    font-size: 0.9em;
-    font-family: "Monaco", "Menlo", "Ubuntu Mono", monospace;
-  }
-
-  p {
-    color: #4b5563;
-    line-height: 1.6;
-    margin: 0.75rem 0;
-  }
-
-  small {
-    display: block;
-    font-size: 0.75rem;
-    color: #6b7280;
-    margin-top: 0.25rem;
-  }
-
-  .erro {
-    background: #fee2e2;
-    color: #991b1b;
-    padding: 0.75rem;
-    border-radius: 6px;
-    margin: 0.5rem 0;
-    border: 1px solid #fecaca;
-  }
-
-  .cartoes-teste {
-    background: #f3f4f6;
-    padding: 1rem;
-    border-radius: 6px;
-    margin: 1rem 0;
-  }
-
-  .cartoes-teste p {
-    margin: 0 0 0.5rem 0;
-    font-size: 0.9rem;
-  }
-
-  .btn-teste {
-    padding: 0.4rem 0.8rem;
-    font-size: 0.85rem;
-    background: #f9fafb;
-    border: 1px solid #d1d5db;
-    border-radius: 4px;
-    cursor: pointer;
-    color: #374151;
-    margin-top: 0;
-  }
-
-  .btn-teste:hover {
-    background: #e5e7eb;
-  }
-
-  .info-box {
-    background: #eff6ff;
-    border: 1px solid #bfdbfe;
-    border-radius: 6px;
-    padding: 1rem;
-    margin: 1rem 0;
-    color: #1e40af;
-  }
-
-  .info-box p {
-    margin: 0 0 0.5rem 0;
-    font-weight: 500;
-  }
-
-  .info-box ul {
-    margin: 0.5rem 0 0 0;
-    padding-left: 1.5rem;
-  }
-
-  .info-box li {
-    margin: 0.25rem 0;
-    font-size: 0.9rem;
-  }
-
-  .aviso-cripto {
-    background: #fef3c7;
-    border: 2px solid #fbbf24;
-    border-radius: 8px;
-    padding: 1rem;
-    margin-bottom: 1.5rem;
-    color: #92400e;
-  }
-
-  .aviso-cripto strong {
-    display: block;
-    margin-bottom: 0.5rem;
-    font-size: 1rem;
-    color: #78350f;
-  }
-
-  .aviso-cripto p {
-    margin: 0.5rem 0 0 0;
-    font-size: 0.9rem;
-    line-height: 1.5;
-  }
-
-  .aviso-cripto p:first-of-type {
-    margin-top: 0.75rem;
-  }
-
-  @media (max-width: 640px) {
     .page {
-      padding: 1rem 0.5rem;
+      max-width: 1000px;
+      margin: 0 auto;
+      padding: 2rem 1rem;
+    }
+
+    .header {
+      text-align: center;
+      color: #efece8;
+      margin-bottom: 2rem;
     }
 
     .header h1 {
+      margin: 0 0 0.5rem 0;
+      font-size: 2.5rem;
+      font-weight: 700;
+
+      color: black;
       font-size: 2rem;
+      margin-top: 15px;
     }
 
-    .radio-group {
-      flex-direction: column;
+    .subtitle {
+      margin: 0;
+      opacity: 0.9;
+      font-size: 1.1rem;
+    }
+
+    section {
+      margin-top: 1.5rem;
+      padding: 1.5rem;
+      border-radius: 12px;
+      background: white;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    }
+
+    section h2 {
+      margin: 0 0 1rem 0;
+      color: #1f2937;
+      font-size: 1.5rem;
+      font-weight: 600;
+    }
+
+    section h3 {
+      margin: 1.5rem 0 0.75rem 0;
+      color: #374151;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+
+    section h4 {
+      margin: 1rem 0 0.5rem 0;
+      color: #4b5563;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    /* Element | http://localhost:5173/ */
+
+    .headerbanner {
+      max-width: 90%;
+    }
+
+    .cartoes-teste summary {
+      color: black;
+    }
+
+
+    :root {
+        --bg: #ffffff;
+          --surface: #f7f6f3;
+          --surface-alt: #f0efeb;
+          --border: #474747;
+          --border-light: #dcdcdc;
+          --text: #3f3d3d;
+          --text-muted: #737373;
+          --primary: #60474b;
+          --primary-hover: #60474b;
+          --success-bg: #e8f0e8;
+          --success-text: #385b3d;
+          --error-bg: #f5e9e7;
+          --error-text: #914b43;
+          --warning-bg: #f4f0e3;
+          --warning-text: #806b37;
+    }
+
+    * {
+      box-sizing: border-box;
     }
 
     .tabs {
-      flex-direction: column;
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+      padding: 0;
+      background: transparent;
+      border-radius: 0;
+      box-shadow: none;
     }
-  }
+
+    .tabs button {
+      flex: 1;
+      padding: 0.85rem 1.25rem;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--text-muted);
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: background 0.15s, color 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+    }
+
+    .tabs button:hover {
+      background: var(--surface-alt);
+      color: white;
+    }
+
+    .tabs button.selected {
+      background: var(--primary);
+      color: white;
+      border-color: var(--primary);
+      box-shadow: none;
+    }
+
+    .tab-icon {
+      font-size: 1.1rem;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 0.85rem;
+      color: var(--text);
+    }
+
+    .label-text {
+      display: block;
+      margin-bottom: 0.45rem;
+      color: #555;
+      font-weight: 600;
+      font-size: 0.85rem;
+    }
+
+    input[type="text"],
+    input[type="number"],
+    input[type="email"],
+    select {
+      width: 100%;
+      padding: 0.8rem 0.9rem;
+      margin-top: 0.25rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      font-size: 0.95rem;
+      transition: border-color 0.15s, background 0.15s;
+      background: white;
+      color: var(--text);
+    }
+
+    input:focus,
+    select:focus {
+      outline: none;
+      border-color: #777;
+      box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.05);
+    }
+
+    /* Entrada de dinheiro (moeda) */
+    .money-field {
+      display: flex;
+      align-items: stretch;
+      margin-top: 0.25rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: white;
+      overflow: hidden;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .money-field:focus-within {
+      outline: none;
+      border-color: #777;
+      box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.05);
+    }
+
+    .money-prefix {
+      display: flex;
+      align-items: center;
+      padding: 0 0.75rem;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 0.9rem;
+      border-right: 1px solid var(--border-light);
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .money-field .money-input {
+      flex: 1;
+      min-width: 0;
+      width: auto;
+      margin-top: 0;
+      padding: 0.8rem 0.9rem;
+      border: none;
+      border-radius: 0;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
+    }
+
+    .money-field .money-input:focus {
+      outline: none;
+      border: none;
+      box-shadow: none;
+    }
+
+    .doador-section {
+      margin-top: 1.5rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border-light);
+    }
+
+    .doador-section h3 {
+      margin: 0 0 1rem;
+      color: var(--text);
+      font-size: 1.05rem;
+      font-weight: 600;
+    }
+
+    .radio-group {
+      display: flex;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .radio-option {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 1rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      background: white;
+    }
+
+    .radio-option:hover {
+      border-color: #aaa;
+      background: var(--surface);
+    }
+
+    .radio-option input[type="radio"] {
+      width: auto;
+      margin: 0;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+
+    .radio-option input[type="radio"]:checked + .radio-label {
+      color: var(--text);
+    }
+
+    .radio-label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .radio-label strong {
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+
+    .radio-label small {
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+
+    .doador-fields {
+      margin-top: 1rem;
+      padding: 1rem;
+      background: var(--surface);
+      border-radius: 6px;
+      border: 1px solid var(--border-light);
+    }
+
+    button {
+      padding: 0.85rem 1.25rem;
+      border-radius: 8px;
+      border: 1px solid var(--primary);
+      background: var(--primary);
+      color: white;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+      transition: background 0.15s, border-color 0.15s;
+      box-shadow: none;
+    }
+
+    button:hover:not(:disabled) {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+      box-shadow: none;
+      transform: none;
+    }
+
+    button:active:not(:disabled) {
+      background: #444;
+      transform: none;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    pre {
+      background: #252525;
+      color: #e5e5e5;
+      padding: 1rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      overflow-x: auto;
+      line-height: 1.5;
+      margin-top: 0.75rem;
+    }
+
+    code {
+      background: var(--surface-alt);
+      color: #555;
+      padding: 0.2rem 0.4rem;
+      border-radius: 3px;
+      font-size: 0.9em;
+      font-family: "Monaco", "Menlo", "Ubuntu Mono", monospace;
+    }
+
+    p {
+      color: #555;
+      line-height: 1.6;
+      margin: 0.75rem 0;
+    }
+
+    small {
+      display: block;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-top: 0.25rem;
+    }
+
+    .erro {
+      background: var(--error-bg);
+      color: var(--error-text);
+      padding: 0.85rem;
+      border-radius: 5px;
+      margin: 0.5rem 0;
+      border: 1px solid #ead5d1;
+    }
+
+    .btn-retry {
+      margin: 0.5rem 0 1rem;
+      padding: 0.65rem 1.1rem;
+      font-size: 0.85rem;
+    }
+
+    .status-box {
+      margin: 20px 0;
+      padding: 15px;
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      border-radius: 6px;
+    }
+
+    .status-box h3 {
+      margin-top: 0;
+      color: var(--text);
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 0.8rem;
+    }
+
+    .pill.ok {
+      background: var(--success-bg);
+      color: var(--success-text);
+    }
+
+    .pill.bad {
+      background: var(--error-bg);
+      color: var(--error-text);
+    }
+
+    .pill.wait {
+      background: var(--warning-bg);
+      color: var(--warning-text);
+    }
+
+    .pill.muted {
+      background: var(--surface-alt);
+      color: #555;
+    }
+
+    .polling-info {
+      font-size: 0.9em;
+      color: var(--text-muted);
+      margin: 0.5rem 0;
+    }
+
+    .msg {
+      padding: 0.7rem 0.85rem;
+      border-radius: 5px;
+      font-weight: 500;
+      margin: 0.5rem 0;
+      font-size: 0.9rem;
+    }
+
+    .msg.sucesso {
+      background: var(--success-bg);
+      color: var(--success-text);
+    }
+
+    .msg.erro {
+      background: var(--error-bg);
+      color: var(--error-text);
+    }
+
+    .msg.info {
+      background: var(--warning-bg);
+      color: var(--warning-text);
+    }
+
+    .btn-verificar {
+      padding: 0.65rem 1.1rem;
+      font-size: 0.85rem;
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      box-shadow: none;
+      margin-top: 0.5rem;
+    }
+
+    .btn-verificar:hover:not(:disabled) {
+      background: #e5e4df;
+      border-color: #ccc;
+      box-shadow: none;
+      transform: none;
+    }
+
+    .aviso-3ds {
+      background: #f0f1f2;
+      border-left: 3px solid #777;
+      border-radius: 4px;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+      color: #444;
+      margin: 1rem 0;
+    }
+
+    .aviso-trustline {
+      background: var(--warning-bg);
+      border: 1px solid #e5dcc1;
+      border-radius: 5px;
+      padding: 12px;
+      margin: 16px 0;
+      color: var(--warning-text);
+    }
+
+    .aviso-trustline strong {
+      color: #66552e;
+    }
+
+    .aviso-trustline p {
+      margin: 8px 0 0;
+      color: var(--warning-text);
+      font-size: 0.95em;
+    }
+
+    .aviso-trustline p:first-of-type {
+      margin-top: 8px;
+    }
+
+    .aviso-trustline code {
+      word-break: break-all;
+    }
+
+    .cartoes-teste {
+      background: var(--surface);
+      padding: 1rem;
+      border: 1px solid var(--border-light);
+      border-radius: 5px;
+      margin: 1rem 0;
+    }
+
+    .cartoes-teste p {
+      margin: 0 0 0.5rem;
+      font-size: 0.9rem;
+    }
+
+    .btn-teste {
+      padding: 0.45rem 0.8rem;
+      font-size: 0.85rem;
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      cursor: pointer;
+      color: var(--text);
+      margin-top: 0;
+    }
+
+    .btn-teste:hover {
+      background: var(--surface-alt);
+      border-color: #ccc;
+    }
+
+    .info-box {
+      background: #f3f3f1;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1rem;
+      margin: 1rem 0;
+      color: #444;
+    }
+
+    .info-box p {
+      margin: 0 0 0.5rem;
+      font-weight: 600;
+    }
+
+    .info-box ul {
+      margin: 0.5rem 0 0;
+      padding-left: 1.5rem;
+    }
+
+    .info-box li {
+      margin: 0.25rem 0;
+      font-size: 0.9rem;
+    }
+
+    .aviso-cripto {
+      background: var(--warning-bg);
+      border: 1px solid #e5dcc1;
+      border-radius: 6px;
+      padding: 1rem;
+      margin-bottom: 1.5rem;
+      color: var(--warning-text);
+    }
+
+    .aviso-cripto strong {
+      display: block;
+      margin-bottom: 0.5rem;
+      font-size: 1rem;
+      color: #66552e;
+    }
+
+    .aviso-cripto p {
+      margin: 0.5rem 0 0;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+
+    .aviso-cripto p:first-of-type {
+      margin-top: 0.75rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    thead {
+      background: var(--surface-alt);
+    }
+
+    th {
+      padding: 0.85rem;
+      text-align: left;
+      color: #555;
+      font-size: 0.75rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--border);
+    }
+
+    td {
+      padding: 0.85rem;
+      color: var(--text);
+      font-size: 0.9rem;
+      border-bottom: 1px solid var(--border-light);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    @media (max-width: 640px) {
+      .page {
+        padding: 1rem 0.5rem;
+      }
+
+      .header h1 {
+        font-size: 2rem;
+      }
+
+      .radio-group {
+        flex-direction: column;
+      }
+
+      .tabs {
+        flex-direction: column;
+      }
+    }
+
 </style>
