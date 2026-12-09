@@ -31,7 +31,7 @@
   let cid = "campanha-01"; // Valor padrão
   let valor = 50.0; // número usado na validação e no payload
   let valorTexto = "50,00"; // exibição formatada (pt-BR: 1.234,56)
-  let doacaoAnonima = true;
+  let doacaoAnonima = false;
   let nomeDoador = "";
   let whatsappDoador = "";
   let erroBackend = false;
@@ -1093,7 +1093,7 @@
         </button>
 
         {#if pixResposta}
-          <h3>Resposta /api/gerar-pagamento</h3>
+          <!-- <h3>Resposta /api/gerar-pagamento</h3>
           <details style="margin-bottom: 20px;">
             <summary style="cursor: pointer; color: #666;"
               >Ver JSON completo (debug)</summary
@@ -1104,7 +1104,7 @@
                 null,
                 2,
               )}</pre>
-          </details>
+          </details> -->
 
           {#if pixResposta.qrCodeImage}
             <div
@@ -1315,10 +1315,8 @@
               ⚠️ Bandeira não identificada. Verifique o número do cartão.
             </small>
           {:else}
-            <small>
-              Digite o número do cartão - a bandeira será detectada
-              automaticamente
-            </small>
+
+        <small>A receptibilidade para cartões internacionais contempla apenas a modalidade crédito à vista.</small>
           {/if}
         </label>
         {#if cartaoBandeiraDetectada}
@@ -2145,7 +2143,7 @@
         </button>
 
         {#if cartaoResposta}
-          <h3>Resposta /api/gerar-pagamento</h3>
+          <!-- <h3>Resposta /api/gerar-pagamento</h3> -->
 
           {#if cartaoResposta.requires3DS && cartaoResposta.threeDSecureUrl}
             <div
@@ -2180,7 +2178,7 @@
             </div>
           {/if}
 
-          <details style="margin-bottom: 20px;">
+          <!-- <details style="margin-bottom: 20px;">
             <summary style="cursor: pointer; color: #666;"
               >Ver JSON completo (debug)</summary
             >
@@ -2190,7 +2188,7 @@
                 null,
                 2,
               )}</pre>
-          </details>
+          </details> -->
 
           {#if cartaoResposta.status}
             {@const statusStyle =
@@ -2288,7 +2286,7 @@
         </button>
 
         {#if cryptoResposta}
-          <h3>Resposta /api/gerar-pagamento</h3>
+          <!-- <h3>Resposta /api/gerar-pagamento</h3>
           <details style="margin-bottom: 20px;">
             <summary style="cursor: pointer; color: #666;"
               >Ver JSON completo (debug)</summary
@@ -2299,7 +2297,7 @@
                 null,
                 2,
               )}</pre>
-          </details>
+          </details> -->
 
           {#if cryptoResposta.currency === "USDC"}
             <div class="aviso-trustline" role="alert">
